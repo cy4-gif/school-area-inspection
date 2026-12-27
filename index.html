@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="th">
 <head>
@@ -140,7 +141,13 @@ button:disabled { opacity:.55; cursor:not-allowed; }
 .view-section { display:none; }
 .view-section.active { display:block; }
 .photo-preview { margin-top:10px; }
-.inspection-photo { display:block; max-width:100%; max-height:260px; border-radius:9px; margin-top:10px; }
+.inspection-photo {
+  display:block;
+  max-width:100%;
+  max-height:260px;
+  border-radius:9px;
+  margin-top:10px;
+}
 .modal {
   display:none;
   position:fixed;
@@ -336,6 +343,8 @@ hr { border:0; border-top:1px solid var(--border); margin:24px 0; }
 <script>
 "use strict";
 
+const API_URL = "https://script.google.com/macros/s/AKfycbxxR5RRPtbnZ-eJF8Prpb1K91vw2vDTiHpjWE_189iwpfvJW9y_Y2h02j6Jn67Z7sJz/exec";
+
 let areas = [];
 let historyData = [];
 let adminToken = "";
@@ -343,54 +352,43 @@ const photoCache = new Map();
 
 const $ = id => document.getElementById(id);
 
-
-function callApi(name, ...args) {
-  // กรณีเปิดผ่าน Google Apps Script /exec
-  if (
-    window.google &&
-    google.script &&
-    google.script.run
-  ) {
-    return new Promise((resolve, reject) => {
-      const runner = google.script.run
-        .withSuccessHandler(resolve)
-        .withFailureHandler(error => {
-          reject(new Error(error.message || "เชื่อมต่อไม่สำเร็จ"));
-        });
-
-      if (typeof runner[name] !== "function") {
-        reject(new Error("ไม่พบ API: " + name));
-        return;
-      }
-
-      runner[name](...args);
-    });
-  }
-
-  // กรณีเปิดผ่านเซิร์ฟเวอร์ในเครื่อง
-  return fetch("/api", {
+/*
+ * เชื่อมต่อ Google Apps Script โดยตรง
+ * ใช้รูปแบบ {name, args} ซึ่ง Code.gs รองรับอยู่แล้ว
+ * ไม่เรียก fetch("/api") อีกต่อไป
+ */
+async function callApi(name, ...args) {
+  const response = await fetch(API_URL, {
     method: "POST",
+    redirect: "follow",
+    cache: "no-store",
     headers: {
-      "Content-Type": "application/json"
+      "Content-Type": "text/plain;charset=UTF-8"
     },
     body: JSON.stringify({
       name: name,
       args: args
     })
-  })
-  .then(async response => {
-    const result = await response.json();
-
-    if (!response.ok) {
-      throw new Error(
-        result.message || "เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จ"
-      );
-    }
-
-    return result;
   });
-}
 
+  const responseText = await response.text();
+  let result;
+
+  try {
+    result = JSON.parse(responseText);
+  } catch (error) {
+    console.error("API response is not JSON:", responseText);
+    throw new Error(
+      "Google Apps Script ส่งข้อมูลกลับมาไม่ถูกต้อง กรุณาตรวจสอบการ Deploy"
+    );
+  }
+
+  if (!response.ok) {
+    throw new Error(result.message || "เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จ");
+  }
+
+  return result;
+}
 
 function message(id, text, type = "") {
   const el = $(id);
@@ -430,7 +428,10 @@ async function loadData() {
 
   try {
     const result = await callApi("apiGetPublicData");
-    if (!result || !result.success) throw new Error(result?.message || "โหลดข้อมูลไม่สำเร็จ");
+
+    if (!result || !result.success) {
+      throw new Error(result?.message || "โหลดข้อมูลไม่สำเร็จ");
+    }
 
     areas = result.areas || [];
     historyData = result.history || [];
@@ -443,6 +444,7 @@ async function loadData() {
 
     setConnection("เชื่อมต่อแล้ว", true);
   } catch (error) {
+    console.error(error);
     setConnection("เชื่อมต่อไม่สำเร็จ", false);
     $("areaList").textContent = error.message;
     $("historyList").textContent = "ไม่สามารถโหลดประวัติได้";
@@ -491,7 +493,6 @@ function renderAreas() {
   });
 }
 
-
 function renderHistory() {
   const box = $("historyList");
   box.replaceChildren();
@@ -518,12 +519,10 @@ function renderHistory() {
       " เวลา " + (item.time || "-");
 
     const inspector = document.createElement("p");
-    inspector.textContent =
-      "ผู้ตรวจ: " + (item.inspector || "-");
+    inspector.textContent = "ผู้ตรวจ: " + (item.inspector || "-");
 
     const details = document.createElement("p");
-    details.textContent =
-      "รายละเอียด: " + (item.details || "-");
+    details.textContent = "รายละเอียด: " + (item.details || "-");
 
     card.append(title, badge, date, inspector, details);
 
@@ -570,9 +569,7 @@ async function showInspectionPhoto(item, button, card) {
       });
 
       if (!result || !result.success) {
-        throw new Error(
-          result?.message || "ไม่สามารถโหลดภาพได้"
-        );
+        throw new Error(result?.message || "ไม่สามารถโหลดภาพได้");
       }
 
       photoCache.set(item.id, result);
@@ -581,8 +578,7 @@ async function showInspectionPhoto(item, button, card) {
     const img = document.createElement("img");
     img.className = "inspection-photo";
     img.alt = "ภาพหลักฐานการตรวจ";
-    img.src = "data:" + result.mimeType +
-      ";base64," + result.data;
+    img.src = "data:" + result.mimeType + ";base64," + result.data;
 
     img.onerror = () => {
       img.remove();
@@ -599,7 +595,6 @@ async function showInspectionPhoto(item, button, card) {
     button.disabled = false;
   }
 }
-
 
 function renderAreaOptions() {
   const select = $("areaSelect");
@@ -620,7 +615,6 @@ function renderAreaOptions() {
 
   if (areas.some(a => a.name === old)) select.value = old;
 }
-
 
 function renderExistingAreas() {
   const box = $("existingAreaList");
@@ -662,14 +656,10 @@ function renderExistingAreas() {
   });
 }
 
-
 /* ---------- แก้ไขชื่อจุดตรวจ ---------- */
 
 async function editArea(area) {
-  const newName = prompt(
-    "กรอกชื่อจุดตรวจใหม่",
-    area.name
-  );
+  const newName = prompt("กรอกชื่อจุดตรวจใหม่", area.name);
 
   if (newName === null) return;
 
@@ -690,9 +680,7 @@ async function editArea(area) {
     });
 
     if (!result || !result.success) {
-      throw new Error(
-        result?.message || "แก้ไขจุดตรวจไม่สำเร็จ"
-      );
+      throw new Error(result?.message || "แก้ไขจุดตรวจไม่สำเร็จ");
     }
 
     alert("แก้ไขชื่อจุดตรวจสำเร็จ");
@@ -702,7 +690,6 @@ async function editArea(area) {
     alert(error.message || "เกิดข้อผิดพลาด");
   }
 }
-
 
 /* ---------- ลบจุดตรวจ ---------- */
 
@@ -722,9 +709,7 @@ async function deleteArea(area) {
     });
 
     if (!result || !result.success) {
-      throw new Error(
-        result?.message || "ลบจุดตรวจไม่สำเร็จ"
-      );
+      throw new Error(result?.message || "ลบจุดตรวจไม่สำเร็จ");
     }
 
     alert("ลบจุดตรวจสำเร็จ");
@@ -734,7 +719,6 @@ async function deleteArea(area) {
     alert(error.message || "เกิดข้อผิดพลาด");
   }
 }
-
 
 function showView(id) {
   document.querySelectorAll(".view-section").forEach(el => {
@@ -776,13 +760,21 @@ function hideAdmin() {
 
 async function login(event) {
   event.preventDefault();
+
   const button = $("loginForm").querySelector("button[type=submit]");
   button.disabled = true;
   message("loginMessage", "กำลังตรวจสอบ...");
 
   try {
-    const result = await callApi("apiLogin", $("username").value.trim(), $("password").value);
-    if (!result || !result.success) throw new Error(result?.message || "เข้าสู่ระบบไม่สำเร็จ");
+    const result = await callApi(
+      "apiLogin",
+      $("username").value.trim(),
+      $("password").value
+    );
+
+    if (!result || !result.success) {
+      throw new Error(result?.message || "เข้าสู่ระบบไม่สำเร็จ");
+    }
 
     adminToken = result.token;
     sessionStorage.setItem("school_inspection_token", adminToken);
@@ -791,6 +783,7 @@ async function login(event) {
 
     showAdmin();
     alert("เข้าสู่ระบบสำเร็จ");
+
   } catch (error) {
     message("loginMessage", error.message, "error");
   } finally {
@@ -818,6 +811,7 @@ async function compressImage(file) {
   if (!file.type.match(/^image\/(jpeg|png|webp)$/)) {
     throw new Error("รองรับเฉพาะ JPG, PNG และ WEBP");
   }
+
   if (file.size > 10 * 1024 * 1024) {
     throw new Error("ไฟล์ต้นฉบับต้องไม่เกิน 10 MB");
   }
@@ -841,13 +835,17 @@ async function compressImage(file) {
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(image.width * ratio);
   canvas.height = Math.round(image.height * ratio);
-  canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
+  canvas.getContext("2d").drawImage(
+    image, 0, 0, canvas.width, canvas.height
+  );
+
   return canvas.toDataURL("image/jpeg", 0.8);
 }
 
 $("photoInput").addEventListener("change", async () => {
   const box = $("photoPreview");
   box.replaceChildren();
+
   const file = $("photoInput").files[0];
   if (!file) return;
 
@@ -866,6 +864,7 @@ $("photoInput").addEventListener("change", async () => {
 
 async function uploadPhoto(file) {
   const image = await compressImage(file);
+
   const result = await callApi("apiUploadPhoto", {
     token: adminToken,
     fileName: file.name.replace(/\.[^.]+$/, "") + ".jpg",
@@ -875,6 +874,7 @@ async function uploadPhoto(file) {
   if (!result || !result.success) {
     throw new Error(result?.message || "อัปโหลดภาพไม่สำเร็จ");
   }
+
   return result.fileId;
 }
 
@@ -896,10 +896,12 @@ async function saveInspection(event) {
     alert("กรุณากรอกข้อมูลให้ครบ");
     return;
   }
+
   if (status === "ไม่ผ่าน" && !details) {
     alert("กรุณาระบุรายละเอียดปัญหา");
     return;
   }
+
   if (status === "ไม่ผ่าน" && !file) {
     alert("กรุณาแนบภาพหลักฐาน");
     return;
@@ -935,6 +937,7 @@ async function saveInspection(event) {
     $("inspectionForm").reset();
     $("photoPreview").replaceChildren();
     message("saveMessage", "บันทึกผลตรวจสำเร็จ", "success");
+
     await loadData();
     alert("บันทึกผลตรวจเรียบร้อยแล้ว");
 
@@ -955,6 +958,7 @@ async function addArea(event) {
   }
 
   const name = $("addAreaName").value.trim();
+
   if (!name) {
     message("addAreaMessage", "กรุณากรอกชื่อจุดตรวจ", "error");
     return;
@@ -1008,7 +1012,10 @@ document.addEventListener("DOMContentLoaded", () => {
     button.addEventListener("click", () => {
       const view = button.dataset.view;
 
-      if ((view === "inspectionView" || view === "addAreaView") && !adminToken) {
+      if (
+        (view === "inspectionView" || view === "addAreaView") &&
+        !adminToken
+      ) {
         openLogin();
         return;
       }
@@ -1017,7 +1024,7 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   });
 
-  // ไม่ถือว่า token เก่าเป็น session ที่ถูกต้อง
+  // ไม่ใช้ token เก่าเป็น session ที่ถูกต้อง
   adminToken = "";
   sessionStorage.removeItem("school_inspection_token");
 
