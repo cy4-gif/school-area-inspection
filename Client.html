@@ -1,0 +1,1053 @@
+
+<script>
+/* =========================================
+   SCHOOL AREA INSPECTION SYSTEM
+   CLIENT - GOOGLE APPS SCRIPT
+========================================= */
+
+"use strict";
+
+let areas = [];
+let history = [];
+let adminToken = sessionStorage.getItem("school_inspection_token") || "";
+const photoCache = new Map();
+
+/* =========================================
+   1. เชื่อมต่อ Google Apps Script
+========================================= */
+
+function gasCall(method, ...args) {
+  return new Promise((resolve, reject) => {
+    if (
+      !window.google ||
+      !google.script ||
+      !google.script.run
+    ) {
+      reject(new Error("ไม่พบการเชื่อมต่อ Google Apps Script กรุณาเปิดผ่าน URL /exec"));
+      return;
+    }
+
+    const runner = google.script.run
+      .withSuccessHandler(resolve)
+      .withFailureHandler(error => {
+        reject(
+          new Error(
+            error && error.message
+              ? error.message
+              : "เกิดข้อผิดพลาดในการเชื่อมต่อ Google Apps Script"
+          )
+        );
+      });
+
+    try {
+      switch (method) {
+        case "apiGetPublicData":
+          runner.apiGetPublicData();
+          break;
+
+        case "apiLogin":
+          runner.apiLogin(...args);
+          break;
+
+        case "apiLogout":
+          runner.apiLogout(...args);
+          break;
+
+        case "apiUploadPhoto":
+          runner.apiUploadPhoto(...args);
+          break;
+
+        case "apiSaveInspection":
+          runner.apiSaveInspection(...args);
+          break;
+
+        case "apiAddArea":
+          runner.apiAddArea(...args);
+          break;
+
+        case "apiGetPhoto":
+          runner.apiGetPhoto(...args);
+          break;
+
+        default:
+          reject(new Error("ไม่พบคำสั่ง " + method));
+      }
+    } catch (error) {
+      reject(error);
+    }
+  });
+}
+
+/* =========================================
+   2. เครื่องมือช่วย
+========================================= */
+
+function getElement(id) {
+  return document.getElementById(id);
+}
+
+function createElement(tag, className, text) {
+  const element = document.createElement(tag);
+
+  if (className) {
+    element.className = className;
+  }
+
+  if (text !== undefined && text !== null) {
+    element.textContent = text;
+  }
+
+  return element;
+}
+
+function setMessage(id, message, type = "") {
+  const element = getElement(id);
+
+  if (!element) return;
+
+  element.textContent = message;
+  element.className = "form-message " + type;
+}
+
+function getStatusClass(status) {
+  const map = {
+    "ผ่าน": "status-pass",
+    "ไม่ผ่าน": "status-fail",
+    "ยังไม่ได้ตรวจ": "status-pending",
+    "รอแก้ไข": "status-repair"
+  };
+
+  return map[status] || "status-pending";
+}
+
+function formatThaiDate(value) {
+  if (!value) return "-";
+
+  const date = new Date(value);
+
+  if (isNaN(date.getTime())) {
+    return String(value);
+  }
+
+  return date.toLocaleDateString("th-TH", {
+    year: "numeric",
+    month: "long",
+    day: "numeric"
+  });
+}
+
+function setConnectionStatus(message, success) {
+  const element = getElement("connectionStatus");
+
+  if (!element) return;
+
+  element.textContent = message;
+
+  if (success) {
+    element.style.background = "#e5f3eb";
+    element.style.color = "#16834a";
+  } else {
+    element.style.background = "#fde9e7";
+    element.style.color = "#c0443d";
+  }
+}
+
+/* =========================================
+   3. โหลดข้อมูลสาธารณะ
+========================================= */
+
+async function loadPublicData() {
+  const areaList = getElement("areaList");
+  const historyList = getElement("historyList");
+
+  if (areaList) {
+    areaList.textContent = "กำลังโหลดข้อมูล...";
+  }
+
+  if (historyList) {
+    historyList.textContent = "กำลังโหลดประวัติ...";
+  }
+
+  setConnectionStatus("กำลังเชื่อมต่อ...", true);
+
+  try {
+    const result = await gasCall("apiGetPublicData");
+
+    if (!result || result.success !== true) {
+      throw new Error(
+        result && result.message
+          ? result.message
+          : "โหลดข้อมูลไม่สำเร็จ"
+      );
+    }
+
+    areas = Array.isArray(result.areas) ? result.areas : [];
+    history = Array.isArray(result.history) ? result.history : [];
+
+    renderAreas();
+    renderHistory();
+    updateSummary();
+    updateAreaSelect();
+    renderExistingAreas();
+
+    setConnectionStatus("เชื่อมต่อแล้ว", true);
+
+  } catch (error) {
+    if (areaList) {
+      areaList.textContent = "โหลดข้อมูลไม่สำเร็จ: " + error.message;
+    }
+
+    if (historyList) {
+      historyList.textContent = "ไม่สามารถโหลดประวัติการตรวจได้";
+    }
+
+    setConnectionStatus("เชื่อมต่อไม่สำเร็จ", false);
+
+    console.error("Load data error:", error);
+  }
+}
+
+/* =========================================
+   4. แสดงสถานะจุดตรวจ
+========================================= */
+
+function renderAreas() {
+  const container = getElement("areaList");
+
+  if (!container) return;
+
+  container.replaceChildren();
+
+  if (!areas.length) {
+    container.appendChild(
+      createElement("p", "", "ยังไม่มีข้อมูลจุดตรวจ")
+    );
+    return;
+  }
+
+  areas.forEach(area => {
+    const card = createElement("div", "area-item");
+    const info = createElement("div");
+
+    const name = createElement(
+      "h4",
+      "",
+      area.name || "ไม่ระบุชื่อ"
+    );
+
+    const status = createElement(
+      "span",
+      "status-badge " + getStatusClass(area.status),
+      area.status || "ยังไม่ได้ตรวจ"
+    );
+
+    info.append(name, status);
+    card.appendChild(info);
+
+    if (area.lastInspection) {
+      const last = area.lastInspection;
+
+      const detail = createElement(
+        "p",
+        "",
+        "ตรวจล่าสุด: " +
+        formatThaiDate(last.date) +
+        " เวลา " +
+        (last.time || "-")
+      );
+
+      card.appendChild(detail);
+
+      if (last.photoFileId) {
+        appendInspectionPhoto(card, last.photoFileId);
+      }
+    }
+
+    container.appendChild(card);
+  });
+}
+
+/* =========================================
+   5. ประวัติย้อนหลัง
+========================================= */
+
+function renderHistory() {
+  const container = getElement("historyList");
+
+  if (!container) return;
+
+  container.replaceChildren();
+
+  if (!history.length) {
+    container.appendChild(
+      createElement("p", "", "ยังไม่มีประวัติการตรวจ")
+    );
+    return;
+  }
+
+  history.forEach(item => {
+    const card = createElement("div", "history-item");
+    const info = createElement("div");
+
+    info.appendChild(
+      createElement(
+        "h4",
+        "",
+        item.area || "ไม่ระบุจุดตรวจ"
+      )
+    );
+
+    info.appendChild(
+      createElement(
+        "span",
+        "status-badge " + getStatusClass(item.status),
+        item.status || "-"
+      )
+    );
+
+    info.appendChild(
+      createElement(
+        "p",
+        "",
+        "วันที่: " +
+        formatThaiDate(item.date) +
+        " เวลา: " +
+        (item.time || "-")
+      )
+    );
+
+    info.appendChild(
+      createElement(
+        "p",
+        "",
+        "ผู้ตรวจ: " + (item.inspector || "-")
+      )
+    );
+
+    info.appendChild(
+      createElement(
+        "p",
+        "",
+        "รายละเอียด: " +
+        (item.details || "ไม่มีรายละเอียดเพิ่มเติม")
+      )
+    );
+
+    card.appendChild(info);
+
+    if (item.photoFileId) {
+      appendInspectionPhoto(card, item.photoFileId);
+    }
+
+    container.appendChild(card);
+  });
+}
+
+/* =========================================
+   6. โหลดภาพหลักฐานจาก Google Drive
+========================================= */
+
+async function getPhotoDataUrl(fileId) {
+  if (!fileId) {
+    throw new Error("ไม่พบรหัสภาพ");
+  }
+
+  if (!photoCache.has(fileId)) {
+    const request = gasCall("apiGetPhoto", fileId)
+      .then(result => {
+        if (!result || result.success !== true) {
+          throw new Error(
+            result && result.message
+              ? result.message
+              : "ไม่พบภาพหลักฐาน"
+          );
+        }
+
+        if (!result.mimeType || !result.data) {
+          throw new Error("ข้อมูลภาพไม่สมบูรณ์");
+        }
+
+        return "data:" + result.mimeType + ";base64," + result.data;
+      });
+
+    photoCache.set(fileId, request);
+  }
+
+  try {
+    return await photoCache.get(fileId);
+  } catch (error) {
+    photoCache.delete(fileId);
+    throw error;
+  }
+}
+
+function appendInspectionPhoto(container, fileId) {
+  const wrap = createElement("div", "photo-preview");
+
+  const label = createElement(
+    "p",
+    "",
+    "กำลังโหลดภาพหลักฐาน..."
+  );
+
+  const img = createElement("img", "inspection-photo");
+
+  img.alt = "ภาพหลักฐานการตรวจ";
+  img.loading = "lazy";
+
+  wrap.append(label, img);
+  container.appendChild(wrap);
+
+  img.hidden = true;
+
+  getPhotoDataUrl(fileId)
+    .then(url => {
+      img.src = url;
+      img.hidden = false;
+      label.textContent = "ภาพหลักฐาน";
+    })
+    .catch(error => {
+      img.hidden = true;
+      label.textContent = "ไม่สามารถโหลดภาพหลักฐานได้";
+      console.error("Photo error:", error);
+    });
+}
+
+/* =========================================
+   7. สรุปจำนวนสถานะ
+========================================= */
+
+function updateSummary() {
+  const total = getElement("totalCount");
+  const pass = getElement("passCount");
+  const fail = getElement("failCount");
+  const pending = getElement("pendingCount");
+
+  if (total) {
+    total.textContent = areas.length;
+  }
+
+  if (pass) {
+    pass.textContent =
+      areas.filter(a => a.status === "ผ่าน").length;
+  }
+
+  if (fail) {
+    fail.textContent =
+      areas.filter(a => a.status === "ไม่ผ่าน").length;
+  }
+
+  if (pending) {
+    pending.textContent =
+      areas.filter(a =>
+        a.status === "ยังไม่ได้ตรวจ" ||
+        a.status === "รอแก้ไข"
+      ).length;
+  }
+}
+
+/* =========================================
+   8. เติมรายการจุดตรวจ
+========================================= */
+
+function updateAreaSelect() {
+  const select = getElement("areaSelect");
+
+  if (!select) return;
+
+  const previousValue = select.value;
+
+  select.replaceChildren();
+
+  const option = document.createElement("option");
+  option.value = "";
+  option.textContent = "กรุณาเลือกจุดตรวจ";
+
+  select.appendChild(option);
+
+  areas.forEach(area => {
+    const item = document.createElement("option");
+
+    item.value = area.name;
+    item.textContent = area.name;
+
+    select.appendChild(item);
+  });
+
+  if (areas.some(area => area.name === previousValue)) {
+    select.value = previousValue;
+  }
+}
+
+function renderExistingAreas() {
+  const container = getElement("existingAreaList");
+
+  if (!container) return;
+
+  container.replaceChildren();
+
+  if (!areas.length) {
+    container.appendChild(
+      createElement("p", "", "ยังไม่มีจุดตรวจ")
+    );
+    return;
+  }
+
+  areas.forEach(area => {
+    container.appendChild(
+      createElement("div", "area-item", area.name)
+    );
+  });
+}
+
+/* =========================================
+   9. เปลี่ยนหน้าเมนู
+========================================= */
+
+function showView(viewId) {
+  document.querySelectorAll(".view-section").forEach(section => {
+    section.classList.toggle(
+      "active",
+      section.id === viewId
+    );
+  });
+
+  document.querySelectorAll(".nav-button").forEach(button => {
+    button.classList.toggle(
+      "active",
+      button.dataset.view === viewId
+    );
+  });
+}
+
+/* =========================================
+   10. หน้าต่าง Login
+========================================= */
+
+function openLogin() {
+  const modal = getElement("loginModal");
+
+  if (!modal) return;
+
+  modal.classList.add("show");
+  modal.setAttribute("aria-hidden", "false");
+
+  const username = getElement("username");
+
+  if (username) {
+    username.focus();
+  }
+}
+
+function closeLogin() {
+  const modal = getElement("loginModal");
+
+  if (!modal) return;
+
+  modal.classList.remove("show");
+  modal.setAttribute("aria-hidden", "true");
+
+  const form = getElement("loginForm");
+
+  if (form) {
+    form.reset();
+  }
+
+  setMessage("loginMessage", "");
+}
+
+function showAdminPanel() {
+  getElement("adminPanel").hidden = false;
+  getElement("addAreaPanel").hidden = false;
+  getElement("loginButton").hidden = true;
+  getElement("logoutButton").hidden = false;
+
+  closeLogin();
+}
+
+function hideAdminPanel() {
+  getElement("adminPanel").hidden = true;
+  getElement("addAreaPanel").hidden = true;
+  getElement("loginButton").hidden = false;
+  getElement("logoutButton").hidden = true;
+}
+
+/* =========================================
+   11. เข้าสู่ระบบ Admin
+========================================= */
+
+async function handleLogin(event) {
+  event.preventDefault();
+
+  const username = getElement("username").value.trim();
+  const password = getElement("password").value;
+
+  const button = document.querySelector(
+    "#loginForm button[type='submit']"
+  );
+
+  button.disabled = true;
+  button.textContent = "กำลังตรวจสอบ...";
+
+  setMessage("loginMessage", "");
+
+  try {
+    const result = await gasCall(
+      "apiLogin",
+      username,
+      password
+    );
+
+    if (!result || result.success !== true || !result.token) {
+      throw new Error(
+        result && result.message
+          ? result.message
+          : "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง"
+      );
+    }
+
+    adminToken = result.token;
+
+    sessionStorage.setItem(
+      "school_inspection_token",
+      adminToken
+    );
+
+    showAdminPanel();
+
+    alert("เข้าสู่ระบบสำเร็จ");
+
+  } catch (error) {
+    setMessage(
+      "loginMessage",
+      error.message,
+      "error"
+    );
+  } finally {
+    button.disabled = false;
+    button.textContent = "เข้าสู่ระบบ";
+  }
+}
+
+/* =========================================
+   12. ออกจากระบบ
+========================================= */
+
+async function handleLogout() {
+  try {
+    if (adminToken) {
+      await gasCall("apiLogout", adminToken);
+    }
+  } catch (error) {
+    console.error("Logout error:", error);
+  }
+
+  adminToken = "";
+
+  sessionStorage.removeItem(
+    "school_inspection_token"
+  );
+
+  getElement("inspectionForm").reset();
+  getElement("photoPreview").replaceChildren();
+
+  hideAdminPanel();
+  showView("overviewView");
+
+  alert("ออกจากระบบแล้ว");
+}
+
+/* =========================================
+   13. แสดงภาพตัวอย่างก่อนอัปโหลด
+========================================= */
+
+function handlePhotoPreview() {
+  const input = getElement("photoInput");
+  const preview = getElement("photoPreview");
+
+  preview.replaceChildren();
+
+  const file = input.files && input.files[0];
+
+  if (!file) return;
+
+  if (!/^image\/(jpeg|png|webp)$/.test(file.type)) {
+    alert("รองรับเฉพาะ JPG, PNG และ WEBP");
+    input.value = "";
+    return;
+  }
+
+  if (file.size > 10 * 1024 * 1024) {
+    alert("ไฟล์ต้นฉบับต้องมีขนาดไม่เกิน 10 MB");
+    input.value = "";
+    return;
+  }
+
+  const img = createElement("img", "inspection-photo");
+
+  img.alt = "ภาพตัวอย่าง";
+
+  const reader = new FileReader();
+
+  reader.onload = event => {
+    img.src = event.target.result;
+  };
+
+  reader.onerror = () => {
+    alert("ไม่สามารถอ่านไฟล์ภาพได้");
+  };
+
+  reader.readAsDataURL(file);
+
+  preview.appendChild(img);
+}
+
+/* =========================================
+   14. บีบอัดภาพ
+========================================= */
+
+function compressImage(file) {
+  return new Promise((resolve, reject) => {
+    if (!/^image\/(jpeg|png|webp)$/.test(file.type)) {
+      reject(new Error("รองรับเฉพาะ JPG, PNG และ WEBP"));
+      return;
+    }
+
+    const reader = new FileReader();
+
+    reader.onload = event => {
+      const image = new Image();
+
+      image.onload = () => {
+        const maxSize = 1600;
+
+        let width = image.width;
+        let height = image.height;
+
+        if (width > maxSize || height > maxSize) {
+          const ratio = Math.min(
+            maxSize / width,
+            maxSize / height
+          );
+
+          width = Math.round(width * ratio);
+          height = Math.round(height * ratio);
+        }
+
+        const canvas = document.createElement("canvas");
+
+        canvas.width = width;
+        canvas.height = height;
+
+        const context = canvas.getContext("2d");
+
+        if (!context) {
+          reject(new Error("ไม่สามารถประมวลผลภาพได้"));
+          return;
+        }
+
+        context.drawImage(
+          image,
+          0,
+          0,
+          width,
+          height
+        );
+
+        resolve(
+          canvas.toDataURL("image/jpeg", 0.82)
+        );
+      };
+
+      image.onerror = () => {
+        reject(new Error("ไม่สามารถอ่านไฟล์ภาพได้"));
+      };
+
+      image.src = event.target.result;
+    };
+
+    reader.onerror = () => {
+      reject(new Error("เกิดข้อผิดพลาดในการอ่านไฟล์"));
+    };
+
+    reader.readAsDataURL(file);
+  });
+}
+
+/* =========================================
+   15. อัปโหลดภาพ
+========================================= */
+
+async function uploadPhoto(file) {
+  const imageData = await compressImage(file);
+
+  const result = await gasCall(
+    "apiUploadPhoto",
+    {
+      token: adminToken,
+      fileName:
+        file.name.replace(/\.[^.]+$/, "") + ".jpg",
+      image: imageData
+    }
+  );
+
+  if (!result || result.success !== true || !result.fileId) {
+    throw new Error(
+      result && result.message
+        ? result.message
+        : "อัปโหลดภาพไม่สำเร็จ"
+    );
+  }
+
+  return result.fileId;
+}
+
+/* =========================================
+   16. บันทึกผลตรวจ
+========================================= */
+
+async function handleSaveInspection(event) {
+  event.preventDefault();
+
+  if (!adminToken) {
+    alert("กรุณาเข้าสู่ระบบผู้ดูแลก่อน");
+    openLogin();
+    return;
+  }
+
+  const area = getElement("areaSelect").value;
+  const status = getElement("statusSelect").value;
+  const details = getElement("details").value.trim();
+  const inspector = getElement("inspector").value.trim();
+
+  const photoInput = getElement("photoInput");
+  const photoFile = photoInput.files && photoInput.files[0];
+
+  if (!area || !status || !inspector) {
+    alert("กรุณากรอกข้อมูลให้ครบถ้วน");
+    return;
+  }
+
+  if (status === "ไม่ผ่าน" && !details) {
+    alert("กรุณาระบุรายละเอียดปัญหา");
+    return;
+  }
+
+  if (status === "ไม่ผ่าน" && !photoFile) {
+    alert("กรุณาแนบรูปภาพหลักฐาน");
+    return;
+  }
+
+  const button = getElement("saveButton");
+
+  button.disabled = true;
+  button.textContent = "กำลังบันทึก...";
+
+  setMessage("saveMessage", "");
+
+  try {
+    let photoFileId = "";
+
+    if (photoFile) {
+      setMessage(
+        "saveMessage",
+        "กำลังอัปโหลดภาพหลักฐาน..."
+      );
+
+      photoFileId = await uploadPhoto(photoFile);
+    }
+
+    setMessage(
+      "saveMessage",
+      "กำลังบันทึกข้อมูล..."
+    );
+
+    const result = await gasCall(
+      "apiSaveInspection",
+      {
+        token: adminToken,
+        area,
+        status,
+        details,
+        photoFileId,
+        inspector
+      }
+    );
+
+    if (!result || result.success !== true) {
+      throw new Error(
+        result && result.message
+          ? result.message
+          : "บันทึกข้อมูลไม่สำเร็จ"
+      );
+    }
+
+    getElement("inspectionForm").reset();
+    getElement("photoPreview").replaceChildren();
+
+    setMessage(
+      "saveMessage",
+      "บันทึกผลการตรวจสำเร็จ",
+      "success"
+    );
+
+    await loadPublicData();
+
+    alert("บันทึกผลการตรวจเรียบร้อยแล้ว");
+
+  } catch (error) {
+    setMessage(
+      "saveMessage",
+      error.message,
+      "error"
+    );
+
+    console.error("Save inspection error:", error);
+
+  } finally {
+    button.disabled = false;
+    button.textContent = "บันทึกผลการตรวจ";
+  }
+}
+
+/* =========================================
+   17. เพิ่มจุดตรวจใหม่
+========================================= */
+
+async function handleAddArea(event) {
+  event.preventDefault();
+
+  if (!adminToken) {
+    alert("กรุณาเข้าสู่ระบบผู้ดูแลก่อน");
+    openLogin();
+    return;
+  }
+
+  const input = getElement("addAreaName");
+  const button = getElement("addAreaButton");
+
+  const name = input.value.trim();
+
+  if (!name) {
+    setMessage(
+      "addAreaMessage",
+      "กรุณากรอกชื่อจุดตรวจ",
+      "error"
+    );
+
+    return;
+  }
+
+  button.disabled = true;
+  button.textContent = "กำลังเพิ่ม...";
+
+  setMessage("addAreaMessage", "");
+
+  try {
+    const result = await gasCall(
+      "apiAddArea",
+      {
+        token: adminToken,
+        name
+      }
+    );
+
+    if (!result || result.success !== true) {
+      throw new Error(
+        result && result.message
+          ? result.message
+          : "เพิ่มจุดตรวจไม่สำเร็จ"
+      );
+    }
+
+    input.value = "";
+
+    setMessage(
+      "addAreaMessage",
+      "เพิ่มจุดตรวจสำเร็จ",
+      "success"
+    );
+
+    await loadPublicData();
+
+    alert("เพิ่มจุดตรวจเรียบร้อยแล้ว");
+
+  } catch (error) {
+    setMessage(
+      "addAreaMessage",
+      error.message,
+      "error"
+    );
+
+  } finally {
+    button.disabled = false;
+    button.textContent = "เพิ่มจุดตรวจ";
+  }
+}
+
+/* =========================================
+   18. เริ่มต้นระบบ
+========================================= */
+
+document.addEventListener("DOMContentLoaded", () => {
+  hideAdminPanel();
+  showView("overviewView");
+
+  loadPublicData();
+
+  getElement("loginButton")
+    .addEventListener("click", openLogin);
+
+  getElement("closeLogin")
+    .addEventListener("click", closeLogin);
+
+  getElement("loginModal")
+    .addEventListener("click", event => {
+      if (event.target.id === "loginModal") {
+        closeLogin();
+      }
+    });
+
+  getElement("loginForm")
+    .addEventListener("submit", handleLogin);
+
+  getElement("logoutButton")
+    .addEventListener("click", handleLogout);
+
+  getElement("inspectionForm")
+    .addEventListener("submit", handleSaveInspection);
+
+  getElement("addAreaForm")
+    .addEventListener("submit", handleAddArea);
+
+  getElement("photoInput")
+    .addEventListener("change", handlePhotoPreview);
+
+  getElement("refreshButton")
+    .addEventListener("click", loadPublicData);
+
+  document.querySelectorAll(".nav-button")
+    .forEach(button => {
+      button.addEventListener("click", () => {
+        const viewId = button.dataset.view;
+
+        if (
+          (
+            viewId === "inspectionView" ||
+            viewId === "addAreaView"
+          ) &&
+          !adminToken
+        ) {
+          openLogin();
+          return;
+        }
+
+        showView(viewId);
+      });
+    });
+
+  if (adminToken) {
+    showAdminPanel();
+  }
+});
+</script>

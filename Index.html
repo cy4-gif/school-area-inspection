@@ -1,0 +1,1030 @@
+
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<base target="_top">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ระบบตรวจเขตพื้นที่โรงเรียน</title>
+
+<style>
+:root {
+  --blue:#164477;
+  --blue2:#2465a0;
+  --bg:#f3f6fa;
+  --white:#fff;
+  --text:#26364a;
+  --muted:#748196;
+  --green:#16834a;
+  --red:#c0443d;
+  --orange:#b77908;
+  --purple:#7654a6;
+  --border:#e4eaf1;
+}
+* { box-sizing:border-box; }
+body {
+  margin:0;
+  font-family:Tahoma,"Noto Sans Thai",sans-serif;
+  background:var(--bg);
+  color:var(--text);
+}
+button,input,select,textarea { font:inherit; }
+button { cursor:pointer; }
+.app-shell { min-height:100vh; display:flex; }
+.sidebar {
+  width:255px;
+  background:var(--blue);
+  color:white;
+  padding:25px 17px;
+  display:flex;
+  flex-direction:column;
+  position:fixed;
+  inset:0 auto 0 0;
+  z-index:5;
+}
+.brand { display:flex; gap:12px; align-items:center; margin-bottom:35px; }
+.brand-icon { font-size:36px; }
+.brand h2 { font-size:17px; margin:0 0 5px; }
+.brand p { font-size:10px; letter-spacing:1px; margin:0; opacity:.7; }
+.side-nav { display:grid; gap:9px; }
+.nav-button {
+  text-align:left;
+  border:0;
+  padding:13px 15px;
+  color:#e8f1fc;
+  background:transparent;
+  border-radius:9px;
+}
+.nav-button:hover,.nav-button.active { background:#ffffff24; color:white; }
+.sidebar-bottom { margin-top:auto; display:grid; gap:12px; }
+.sidebar-bottom p { text-align:center; font-size:11px; opacity:.7; }
+.main-content { width:calc(100% - 255px); margin-left:255px; padding:30px; }
+.page-header,.section-heading {
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  gap:15px;
+}
+.page-header { margin-bottom:28px; }
+.page-header h1 { margin:4px 0 8px; font-size:27px; }
+.page-header p { color:var(--muted); margin:5px 0; }
+.eyebrow { color:var(--blue2)!important; font-size:11px; letter-spacing:1.5px; }
+.connection-status {
+  background:#e5f3eb;
+  color:var(--green);
+  padding:9px 13px;
+  border-radius:20px;
+  font-size:12px;
+  white-space:nowrap;
+}
+.section-heading { margin-bottom:18px; }
+.section-heading h2,.section-heading h3 { margin:0 0 6px; }
+.section-heading p { margin:0; color:var(--muted); font-size:13px; }
+.summary-grid {
+  display:grid;
+  grid-template-columns:repeat(4,minmax(0,1fr));
+  gap:15px;
+  margin-bottom:22px;
+}
+.summary-card,.content-card,.history-item,.area-item {
+  background:white;
+  border:1px solid var(--border);
+  border-radius:13px;
+  padding:20px;
+}
+.summary-card { display:grid; gap:12px; }
+.summary-card span { color:var(--muted); font-size:13px; }
+.summary-card strong { font-size:30px; color:var(--blue); }
+.pass-card strong { color:var(--green); }
+.fail-card strong { color:var(--red); }
+.pending-card strong { color:var(--orange); }
+.area-list,.history-list { display:grid; gap:12px; }
+.area-item h4,.history-item h4 { margin:0 0 10px; }
+.area-item p,.history-item p { color:var(--muted); font-size:13px; margin:8px 0; }
+.status-badge {
+  display:inline-block;
+  padding:5px 10px;
+  border-radius:20px;
+  font-size:12px;
+  font-weight:bold;
+}
+.status-pass { background:#e5f3eb; color:var(--green); }
+.status-fail { background:#fde9e7; color:var(--red); }
+.status-pending { background:#fff3d8; color:var(--orange); }
+.status-repair { background:#eee8fa; color:var(--purple); }
+.primary-button,.secondary-button {
+  border:0;
+  border-radius:8px;
+  padding:11px 16px;
+  font-weight:bold;
+}
+.primary-button { background:var(--blue2); color:white; }
+.primary-button:hover { background:var(--blue); }
+.secondary-button { background:#e9eff6; color:var(--blue); }
+button:disabled { opacity:.55; cursor:not-allowed; }
+.form-grid { display:grid; grid-template-columns:1fr 1fr; gap:17px; }
+.form-group { display:grid; gap:8px; margin-bottom:17px; }
+.form-group label { font-size:13px; font-weight:bold; }
+.form-group input,.form-group select,.form-group textarea {
+  width:100%;
+  border:1px solid #d8e0e9;
+  border-radius:8px;
+  padding:11px;
+  background:white;
+  color:var(--text);
+}
+.form-group textarea { resize:vertical; }
+.full-width { grid-column:1/-1; }
+.form-message { font-size:13px; min-height:18px; }
+.form-message.success { color:var(--green); }
+.form-message.error { color:var(--red); }
+.view-section { display:none; }
+.view-section.active { display:block; }
+.photo-preview { margin-top:10px; }
+.inspection-photo { display:block; max-width:100%; max-height:260px; border-radius:9px; margin-top:10px; }
+.modal {
+  display:none;
+  position:fixed;
+  inset:0;
+  z-index:20;
+  background:#10243c99;
+  align-items:center;
+  justify-content:center;
+  padding:15px;
+}
+.modal.show { display:flex; }
+.modal-content {
+  background:white;
+  width:min(420px,100%);
+  border-radius:15px;
+  padding:28px;
+  position:relative;
+}
+.modal-content h2 { margin-top:0; }
+.modal-content>p { color:var(--muted); font-size:13px; }
+.modal-close {
+  position:absolute;
+  right:15px;
+  top:12px;
+  border:0;
+  background:transparent;
+  font-size:25px;
+}
+hr { border:0; border-top:1px solid var(--border); margin:24px 0; }
+[hidden] { display:none!important; }
+
+@media(max-width:900px) {
+  .sidebar { width:210px; }
+  .main-content { width:calc(100% - 210px); margin-left:210px; padding:20px; }
+  .summary-grid { grid-template-columns:repeat(2,1fr); }
+}
+@media(max-width:620px) {
+  .app-shell { display:block; }
+  .sidebar { position:relative; width:100%; padding:15px; }
+  .brand { margin-bottom:15px; }
+  .side-nav { grid-template-columns:repeat(2,1fr); }
+  .nav-button { text-align:center; padding:10px 5px; font-size:12px; }
+  .sidebar-bottom { margin-top:15px; grid-template-columns:1fr 1fr; }
+  .sidebar-bottom p { grid-column:1/-1; }
+  .main-content { width:100%; margin:0; padding:17px; }
+  .page-header { align-items:flex-start; flex-direction:column; }
+  .page-header h1 { font-size:21px; }
+  .form-grid { grid-template-columns:1fr; }
+  .full-width { grid-column:auto; }
+  .summary-grid { gap:9px; }
+  .summary-card { padding:14px; }
+  .summary-card strong { font-size:25px; }
+}
+</style>
+</head>
+
+<body>
+<div class="app-shell">
+
+<aside class="sidebar">
+  <div class="brand">
+    <div class="brand-icon">🏫</div>
+    <div>
+      <h2>ระบบตรวจเขตพื้นที่</h2>
+      <p>SCHOOL INSPECTION</p>
+    </div>
+  </div>
+
+  <nav class="side-nav">
+    <button class="nav-button active" data-view="overviewView">ภาพรวม</button>
+    <button class="nav-button" data-view="historyView">ประวัติย้อนหลัง</button>
+    <button class="nav-button" data-view="inspectionView">บันทึกผลตรวจ</button>
+    <button class="nav-button" data-view="addAreaView">จัดการจุดตรวจ</button>
+  </nav>
+
+  <div class="sidebar-bottom">
+    <button id="loginButton" class="primary-button">เข้าสู่ระบบผู้ดูแล</button>
+    <button id="logoutButton" class="secondary-button" hidden>ออกจากระบบ</button>
+    <p>ระบบตรวจเขตพื้นที่โรงเรียน</p>
+  </div>
+</aside>
+
+<main class="main-content">
+  <header class="page-header">
+    <div>
+      <p class="eyebrow">SCHOOL MANAGEMENT</p>
+      <h1>ระบบตรวจเขตพื้นที่โรงเรียน</h1>
+      <p>ติดตามความเรียบร้อยและบันทึกผลการตรวจพื้นที่</p>
+    </div>
+    <span id="connectionStatus" class="connection-status">กำลังเชื่อมต่อ...</span>
+  </header>
+
+  <section id="overviewView" class="view-section active">
+    <div class="section-heading">
+      <div><h2>ภาพรวมสถานะพื้นที่</h2><p>สรุปผลการตรวจพื้นที่ทั้งหมด</p></div>
+      <button id="refreshButton" class="secondary-button">รีเฟรชข้อมูล</button>
+    </div>
+
+    <div class="summary-grid">
+      <article class="summary-card"><span>จุดตรวจทั้งหมด</span><strong id="totalCount">0</strong></article>
+      <article class="summary-card pass-card"><span>ผ่าน</span><strong id="passCount">0</strong></article>
+      <article class="summary-card fail-card"><span>ไม่ผ่าน</span><strong id="failCount">0</strong></article>
+      <article class="summary-card pending-card"><span>ยังไม่ได้ตรวจ / รอแก้ไข</span><strong id="pendingCount">0</strong></article>
+    </div>
+
+    <div class="content-card">
+      <div class="section-heading"><div><h3>สถานะรายจุดตรวจ</h3><p>ผลการตรวจล่าสุดของแต่ละพื้นที่</p></div></div>
+      <div id="areaList" class="area-list">กำลังโหลดข้อมูล...</div>
+    </div>
+  </section>
+
+  <section id="historyView" class="view-section">
+    <div class="section-heading"><div><h2>ประวัติการตรวจย้อนหลัง</h2><p>รายการบันทึกผลตรวจทั้งหมด</p></div></div>
+    <div id="historyList" class="history-list">กำลังโหลดข้อมูล...</div>
+  </section>
+
+  <section id="inspectionView" class="view-section">
+    <div class="section-heading"><div><h2>บันทึกผลการตรวจ</h2><p>สำหรับผู้ดูแลระบบเท่านั้น</p></div></div>
+    <div id="adminPanel" class="content-card" hidden>
+      <form id="inspectionForm">
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="areaSelect">เลือกจุดตรวจ</label>
+            <select id="areaSelect" required><option value="">กำลังโหลดจุดตรวจ...</option></select>
+          </div>
+          <div class="form-group">
+            <label for="statusSelect">ผลการตรวจ</label>
+            <select id="statusSelect" required>
+              <option value="">เลือกผลการตรวจ</option>
+              <option>ผ่าน</option><option>ไม่ผ่าน</option>
+              <option>ยังไม่ได้ตรวจ</option><option>รอแก้ไข</option>
+            </select>
+          </div>
+          <div class="form-group full-width">
+            <label for="details">รายละเอียด / ปัญหาที่พบ</label>
+            <textarea id="details" rows="4" placeholder="ระบุรายละเอียดปัญหา"></textarea>
+          </div>
+          <div class="form-group full-width">
+            <label for="photoInput">ภาพประกอบการตรวจ</label>
+            <input id="photoInput" type="file" accept="image/jpeg,image/png,image/webp">
+            <div id="photoPreview" class="photo-preview"></div>
+          </div>
+          <div class="form-group full-width">
+            <label for="inspector">ชื่อผู้ตรวจ</label>
+            <input id="inspector" required placeholder="ชื่อผู้ตรวจ">
+          </div>
+        </div>
+        <button id="saveButton" type="submit" class="primary-button">บันทึกผลการตรวจ</button>
+        <p id="saveMessage" class="form-message"></p>
+      </form>
+    </div>
+  </section>
+
+  <section id="addAreaView" class="view-section">
+    <div class="section-heading"><div><h2>จัดการจุดตรวจ</h2><p>เพิ่มจุดตรวจใหม่เข้าสู่ระบบ</p></div></div>
+    <div id="addAreaPanel" class="content-card" hidden>
+      <form id="addAreaForm">
+        <div class="form-group">
+          <label for="addAreaName">ชื่อจุดตรวจใหม่</label>
+          <input id="addAreaName" required placeholder="ระบุชื่อจุดตรวจ">
+        </div>
+        <button id="addAreaButton" type="submit" class="primary-button">เพิ่มจุดตรวจ</button>
+        <p id="addAreaMessage" class="form-message"></p>
+      </form>
+      <hr>
+      <h3>จุดตรวจที่มีในระบบ</h3>
+      <div id="existingAreaList" class="area-list"></div>
+    </div>
+  </section>
+</main>
+</div>
+
+<div id="loginModal" class="modal" aria-hidden="true">
+  <div class="modal-content">
+    <button id="closeLogin" class="modal-close" type="button">×</button>
+    <h2>เข้าสู่ระบบผู้ดูแล</h2>
+    <p>กรุณากรอกชื่อผู้ใช้และรหัสผ่าน</p>
+    <form id="loginForm">
+      <div class="form-group">
+        <label for="username">ชื่อผู้ใช้</label>
+        <input id="username" autocomplete="username" required>
+      </div>
+      <div class="form-group">
+        <label for="password">รหัสผ่าน</label>
+        <input id="password" type="password" autocomplete="current-password" required>
+      </div>
+      <button type="submit" class="primary-button">เข้าสู่ระบบ</button>
+      <p id="loginMessage" class="form-message"></p>
+    </form>
+  </div>
+</div>
+
+<script>
+"use strict";
+
+let areas = [];
+let historyData = [];
+let adminToken = "";
+const photoCache = new Map();
+
+const $ = id => document.getElementById(id);
+
+
+function callApi(name, ...args) {
+  // กรณีเปิดผ่าน Google Apps Script /exec
+  if (
+    window.google &&
+    google.script &&
+    google.script.run
+  ) {
+    return new Promise((resolve, reject) => {
+      const runner = google.script.run
+        .withSuccessHandler(resolve)
+        .withFailureHandler(error => {
+          reject(new Error(error.message || "เชื่อมต่อไม่สำเร็จ"));
+        });
+
+      if (typeof runner[name] !== "function") {
+        reject(new Error("ไม่พบ API: " + name));
+        return;
+      }
+
+      runner[name](...args);
+    });
+  }
+
+  // กรณีเปิดผ่านเซิร์ฟเวอร์ในเครื่อง
+  return fetch("/api", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+      name: name,
+      args: args
+    })
+  })
+  .then(async response => {
+    const result = await response.json();
+
+    if (!response.ok) {
+      throw new Error(
+        result.message || "เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จ"
+      );
+    }
+
+    return result;
+  });
+}
+
+
+function message(id, text, type = "") {
+  const el = $(id);
+  if (!el) return;
+  el.textContent = text;
+  el.className = "form-message " + type;
+}
+
+function statusClass(status) {
+  return {
+    "ผ่าน":"status-pass",
+    "ไม่ผ่าน":"status-fail",
+    "ยังไม่ได้ตรวจ":"status-pending",
+    "รอแก้ไข":"status-repair"
+  }[status] || "status-pending";
+}
+
+function dateText(value) {
+  if (!value) return "-";
+  const d = new Date(value + "T00:00:00");
+  if (isNaN(d.getTime())) return value;
+  return d.toLocaleDateString("th-TH", {
+    day:"numeric",month:"long",year:"numeric"
+  });
+}
+
+function setConnection(text, ok) {
+  $("connectionStatus").textContent = text;
+  $("connectionStatus").style.background = ok ? "#e5f3eb" : "#fde9e7";
+  $("connectionStatus").style.color = ok ? "#16834a" : "#c0443d";
+}
+
+async function loadData() {
+  $("areaList").textContent = "กำลังโหลดข้อมูล...";
+  $("historyList").textContent = "กำลังโหลดประวัติ...";
+  setConnection("กำลังเชื่อมต่อ...", true);
+
+  try {
+    const result = await callApi("apiGetPublicData");
+    if (!result || !result.success) throw new Error(result?.message || "โหลดข้อมูลไม่สำเร็จ");
+
+    areas = result.areas || [];
+    historyData = result.history || [];
+
+    renderAreas();
+    renderHistory();
+    renderSummary();
+    renderAreaOptions();
+    renderExistingAreas();
+
+    setConnection("เชื่อมต่อแล้ว", true);
+  } catch (error) {
+    setConnection("เชื่อมต่อไม่สำเร็จ", false);
+    $("areaList").textContent = error.message;
+    $("historyList").textContent = "ไม่สามารถโหลดประวัติได้";
+  }
+}
+
+function renderSummary() {
+  $("totalCount").textContent = areas.length;
+  $("passCount").textContent = areas.filter(a => a.status === "ผ่าน").length;
+  $("failCount").textContent = areas.filter(a => a.status === "ไม่ผ่าน").length;
+  $("pendingCount").textContent = areas.filter(a =>
+    a.status === "ยังไม่ได้ตรวจ" || a.status === "รอแก้ไข"
+  ).length;
+}
+
+function renderAreas() {
+  const box = $("areaList");
+  box.replaceChildren();
+
+  if (!areas.length) {
+    box.textContent = "ยังไม่มีจุดตรวจ";
+    return;
+  }
+
+  areas.forEach(area => {
+    const card = document.createElement("article");
+    card.className = "area-item";
+
+    const title = document.createElement("h4");
+    title.textContent = area.name;
+
+    const badge = document.createElement("span");
+    badge.className = "status-badge " + statusClass(area.status);
+    badge.textContent = area.status;
+
+    card.append(title, badge);
+
+    if (area.lastInspection) {
+      const p = document.createElement("p");
+      p.textContent = "ตรวจล่าสุด " + dateText(area.lastInspection.date) +
+        " เวลา " + (area.lastInspection.time || "-");
+      card.appendChild(p);
+    }
+
+    box.appendChild(card);
+  });
+}
+
+
+function renderHistory() {
+  const box = $("historyList");
+  box.replaceChildren();
+
+  if (!historyData.length) {
+    box.textContent = "ยังไม่มีประวัติการตรวจ";
+    return;
+  }
+
+  historyData.forEach(item => {
+    const card = document.createElement("article");
+    card.className = "history-item";
+
+    const title = document.createElement("h4");
+    title.textContent = item.area;
+
+    const badge = document.createElement("span");
+    badge.className = "status-badge " + statusClass(item.status);
+    badge.textContent = item.status;
+
+    const date = document.createElement("p");
+    date.textContent =
+      "วันที่ " + dateText(item.date) +
+      " เวลา " + (item.time || "-");
+
+    const inspector = document.createElement("p");
+    inspector.textContent =
+      "ผู้ตรวจ: " + (item.inspector || "-");
+
+    const details = document.createElement("p");
+    details.textContent =
+      "รายละเอียด: " + (item.details || "-");
+
+    card.append(title, badge, date, inspector, details);
+
+    if (item.hasPhoto) {
+      const photoInfo = document.createElement("p");
+      photoInfo.textContent = "มีภาพหลักฐาน";
+
+      const photoButton = document.createElement("button");
+      photoButton.type = "button";
+      photoButton.className = "primary-button";
+      photoButton.textContent = "ดูภาพหลักฐาน";
+
+      photoButton.addEventListener("click", () => {
+        showInspectionPhoto(item, photoButton, card);
+      });
+
+      card.append(photoInfo, photoButton);
+    }
+
+    box.appendChild(card);
+  });
+}
+
+/* ---------- แสดงภาพหลักฐาน ---------- */
+
+async function showInspectionPhoto(item, button, card) {
+  const existing = card.querySelector(".inspection-photo");
+
+  if (existing) {
+    existing.remove();
+    button.textContent = "ดูภาพหลักฐาน";
+    return;
+  }
+
+  button.disabled = true;
+  button.textContent = "กำลังโหลดภาพ...";
+
+  try {
+    let result = photoCache.get(item.id);
+
+    if (!result) {
+      result = await callApi("apiGetInspectionPhoto", {
+        inspectionId: item.id
+      });
+
+      if (!result || !result.success) {
+        throw new Error(
+          result?.message || "ไม่สามารถโหลดภาพได้"
+        );
+      }
+
+      photoCache.set(item.id, result);
+    }
+
+    const img = document.createElement("img");
+    img.className = "inspection-photo";
+    img.alt = "ภาพหลักฐานการตรวจ";
+    img.src = "data:" + result.mimeType +
+      ";base64," + result.data;
+
+    img.onerror = () => {
+      img.remove();
+      button.textContent = "โหลดภาพไม่สำเร็จ";
+    };
+
+    card.appendChild(img);
+    button.textContent = "ซ่อนภาพหลักฐาน";
+
+  } catch (error) {
+    alert(error.message);
+    button.textContent = "ลองดูภาพอีกครั้ง";
+  } finally {
+    button.disabled = false;
+  }
+}
+
+
+function renderAreaOptions() {
+  const select = $("areaSelect");
+  const old = select.value;
+  select.replaceChildren();
+
+  const first = document.createElement("option");
+  first.value = "";
+  first.textContent = "เลือกจุดตรวจ";
+  select.appendChild(first);
+
+  areas.forEach(area => {
+    const option = document.createElement("option");
+    option.value = area.name;
+    option.textContent = area.name;
+    select.appendChild(option);
+  });
+
+  if (areas.some(a => a.name === old)) select.value = old;
+}
+
+
+function renderExistingAreas() {
+  const box = $("existingAreaList");
+  box.replaceChildren();
+
+  areas.forEach(area => {
+    const item = document.createElement("div");
+    item.className = "area-item";
+
+    const name = document.createElement("span");
+    name.textContent = area.name;
+
+    const editButton = document.createElement("button");
+    editButton.type = "button";
+    editButton.textContent = "แก้ไข";
+    editButton.className = "secondary-button";
+    editButton.style.marginLeft = "10px";
+
+    editButton.addEventListener("click", () => {
+      editArea(area);
+    });
+
+    const deleteButton = document.createElement("button");
+    deleteButton.type = "button";
+    deleteButton.textContent = "ลบ";
+    deleteButton.className = "secondary-button";
+    deleteButton.style.color = "#c0443d";
+    deleteButton.style.marginLeft = "6px";
+
+    deleteButton.addEventListener("click", () => {
+      deleteArea(area);
+    });
+
+    item.appendChild(name);
+    item.appendChild(editButton);
+    item.appendChild(deleteButton);
+
+    box.appendChild(item);
+  });
+}
+
+
+/* ---------- แก้ไขชื่อจุดตรวจ ---------- */
+
+async function editArea(area) {
+  const newName = prompt(
+    "กรอกชื่อจุดตรวจใหม่",
+    area.name
+  );
+
+  if (newName === null) return;
+
+  const name = newName.trim();
+
+  if (!name) {
+    alert("กรุณากรอกชื่อจุดตรวจ");
+    return;
+  }
+
+  if (name === area.name) return;
+
+  try {
+    const result = await callApi("apiUpdateArea", {
+      token: adminToken,
+      id: area.id,
+      name: name
+    });
+
+    if (!result || !result.success) {
+      throw new Error(
+        result?.message || "แก้ไขจุดตรวจไม่สำเร็จ"
+      );
+    }
+
+    alert("แก้ไขชื่อจุดตรวจสำเร็จ");
+    await loadData();
+
+  } catch (error) {
+    alert(error.message || "เกิดข้อผิดพลาด");
+  }
+}
+
+
+/* ---------- ลบจุดตรวจ ---------- */
+
+async function deleteArea(area) {
+  const confirmed = confirm(
+    "คุณต้องการลบจุดตรวจ \"" + area.name + "\" ใช่หรือไม่?\n\n" +
+    "จุดตรวจจะถูกลบออกจากรายการปัจจุบัน\n" +
+    "แต่ประวัติการตรวจเดิมจะยังคงอยู่"
+  );
+
+  if (!confirmed) return;
+
+  try {
+    const result = await callApi("apiDeleteArea", {
+      token: adminToken,
+      id: area.id
+    });
+
+    if (!result || !result.success) {
+      throw new Error(
+        result?.message || "ลบจุดตรวจไม่สำเร็จ"
+      );
+    }
+
+    alert("ลบจุดตรวจสำเร็จ");
+    await loadData();
+
+  } catch (error) {
+    alert(error.message || "เกิดข้อผิดพลาด");
+  }
+}
+
+
+function showView(id) {
+  document.querySelectorAll(".view-section").forEach(el => {
+    el.classList.toggle("active", el.id === id);
+  });
+
+  document.querySelectorAll(".nav-button").forEach(el => {
+    el.classList.toggle("active", el.dataset.view === id);
+  });
+}
+
+function openLogin() {
+  $("loginModal").classList.add("show");
+  $("loginModal").setAttribute("aria-hidden", "false");
+  $("username").focus();
+}
+
+function closeLogin() {
+  $("loginModal").classList.remove("show");
+  $("loginModal").setAttribute("aria-hidden", "true");
+  $("loginForm").reset();
+  message("loginMessage", "");
+}
+
+function showAdmin() {
+  $("adminPanel").hidden = false;
+  $("addAreaPanel").hidden = false;
+  $("loginButton").hidden = true;
+  $("logoutButton").hidden = false;
+  closeLogin();
+}
+
+function hideAdmin() {
+  $("adminPanel").hidden = true;
+  $("addAreaPanel").hidden = true;
+  $("loginButton").hidden = false;
+  $("logoutButton").hidden = true;
+}
+
+async function login(event) {
+  event.preventDefault();
+  const button = $("loginForm").querySelector("button[type=submit]");
+  button.disabled = true;
+  message("loginMessage", "กำลังตรวจสอบ...");
+
+  try {
+    const result = await callApi("apiLogin", $("username").value.trim(), $("password").value);
+    if (!result || !result.success) throw new Error(result?.message || "เข้าสู่ระบบไม่สำเร็จ");
+
+    adminToken = result.token;
+    sessionStorage.setItem("school_inspection_token", adminToken);
+
+    if (result.inspector) $("inspector").value = result.inspector;
+
+    showAdmin();
+    alert("เข้าสู่ระบบสำเร็จ");
+  } catch (error) {
+    message("loginMessage", error.message, "error");
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function logout() {
+  try {
+    if (adminToken) await callApi("apiLogout", adminToken);
+  } catch (error) {
+    console.error(error);
+  }
+
+  adminToken = "";
+  sessionStorage.removeItem("school_inspection_token");
+  $("inspectionForm").reset();
+  $("photoPreview").replaceChildren();
+  hideAdmin();
+  showView("overviewView");
+  alert("ออกจากระบบแล้ว");
+}
+
+async function compressImage(file) {
+  if (!file.type.match(/^image\/(jpeg|png|webp)$/)) {
+    throw new Error("รองรับเฉพาะ JPG, PNG และ WEBP");
+  }
+  if (file.size > 10 * 1024 * 1024) {
+    throw new Error("ไฟล์ต้นฉบับต้องไม่เกิน 10 MB");
+  }
+
+  const dataUrl = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error("อ่านภาพไม่สำเร็จ"));
+    reader.readAsDataURL(file);
+  });
+
+  const image = await new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error("ไฟล์ภาพไม่ถูกต้อง"));
+    img.src = dataUrl;
+  });
+
+  const max = 1600;
+  const ratio = Math.min(1, max / Math.max(image.width, image.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(image.width * ratio);
+  canvas.height = Math.round(image.height * ratio);
+  canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL("image/jpeg", 0.8);
+}
+
+$("photoInput").addEventListener("change", async () => {
+  const box = $("photoPreview");
+  box.replaceChildren();
+  const file = $("photoInput").files[0];
+  if (!file) return;
+
+  try {
+    const data = await compressImage(file);
+    const img = document.createElement("img");
+    img.className = "inspection-photo";
+    img.alt = "ภาพตัวอย่าง";
+    img.src = data;
+    box.appendChild(img);
+  } catch (error) {
+    alert(error.message);
+    $("photoInput").value = "";
+  }
+});
+
+async function uploadPhoto(file) {
+  const image = await compressImage(file);
+  const result = await callApi("apiUploadPhoto", {
+    token: adminToken,
+    fileName: file.name.replace(/\.[^.]+$/, "") + ".jpg",
+    image: image
+  });
+
+  if (!result || !result.success) {
+    throw new Error(result?.message || "อัปโหลดภาพไม่สำเร็จ");
+  }
+  return result.fileId;
+}
+
+async function saveInspection(event) {
+  event.preventDefault();
+
+  if (!adminToken) {
+    openLogin();
+    return;
+  }
+
+  const area = $("areaSelect").value;
+  const status = $("statusSelect").value;
+  const details = $("details").value.trim();
+  const inspector = $("inspector").value.trim();
+  const file = $("photoInput").files[0];
+
+  if (!area || !status || !inspector) {
+    alert("กรุณากรอกข้อมูลให้ครบ");
+    return;
+  }
+  if (status === "ไม่ผ่าน" && !details) {
+    alert("กรุณาระบุรายละเอียดปัญหา");
+    return;
+  }
+  if (status === "ไม่ผ่าน" && !file) {
+    alert("กรุณาแนบภาพหลักฐาน");
+    return;
+  }
+
+  const button = $("saveButton");
+  button.disabled = true;
+  button.textContent = "กำลังบันทึก...";
+
+  try {
+    let photoFileId = "";
+
+    if (file) {
+      message("saveMessage", "กำลังอัปโหลดภาพ...");
+      photoFileId = await uploadPhoto(file);
+    }
+
+    message("saveMessage", "กำลังบันทึกผลตรวจ...");
+
+    const result = await callApi("apiSaveInspection", {
+      token: adminToken,
+      area,
+      status,
+      details,
+      photoFileId,
+      inspector
+    });
+
+    if (!result || !result.success) {
+      throw new Error(result?.message || "บันทึกไม่สำเร็จ");
+    }
+
+    $("inspectionForm").reset();
+    $("photoPreview").replaceChildren();
+    message("saveMessage", "บันทึกผลตรวจสำเร็จ", "success");
+    await loadData();
+    alert("บันทึกผลตรวจเรียบร้อยแล้ว");
+
+  } catch (error) {
+    message("saveMessage", error.message, "error");
+  } finally {
+    button.disabled = false;
+    button.textContent = "บันทึกผลการตรวจ";
+  }
+}
+
+async function addArea(event) {
+  event.preventDefault();
+
+  if (!adminToken) {
+    openLogin();
+    return;
+  }
+
+  const name = $("addAreaName").value.trim();
+  if (!name) {
+    message("addAreaMessage", "กรุณากรอกชื่อจุดตรวจ", "error");
+    return;
+  }
+
+  const button = $("addAreaButton");
+  button.disabled = true;
+  button.textContent = "กำลังเพิ่ม...";
+
+  try {
+    const result = await callApi("apiAddArea", {
+      token: adminToken,
+      name
+    });
+
+    if (!result || !result.success) {
+      throw new Error(result?.message || "เพิ่มจุดตรวจไม่สำเร็จ");
+    }
+
+    $("addAreaName").value = "";
+    message("addAreaMessage", "เพิ่มจุดตรวจสำเร็จ", "success");
+    await loadData();
+
+  } catch (error) {
+    message("addAreaMessage", error.message, "error");
+  } finally {
+    button.disabled = false;
+    button.textContent = "เพิ่มจุดตรวจ";
+  }
+}
+
+/* ---------- เริ่มต้นระบบ ---------- */
+
+document.addEventListener("DOMContentLoaded", () => {
+  hideAdmin();
+  showView("overviewView");
+
+  $("loginButton").addEventListener("click", openLogin);
+  $("closeLogin").addEventListener("click", closeLogin);
+  $("logoutButton").addEventListener("click", logout);
+  $("loginForm").addEventListener("submit", login);
+  $("inspectionForm").addEventListener("submit", saveInspection);
+  $("addAreaForm").addEventListener("submit", addArea);
+  $("refreshButton").addEventListener("click", loadData);
+
+  $("loginModal").addEventListener("click", event => {
+    if (event.target === $("loginModal")) closeLogin();
+  });
+
+  document.querySelectorAll(".nav-button").forEach(button => {
+    button.addEventListener("click", () => {
+      const view = button.dataset.view;
+
+      if ((view === "inspectionView" || view === "addAreaView") && !adminToken) {
+        openLogin();
+        return;
+      }
+
+      showView(view);
+    });
+  });
+
+  // ไม่ถือว่า token เก่าเป็น session ที่ถูกต้อง
+  adminToken = "";
+  sessionStorage.removeItem("school_inspection_token");
+
+  loadData();
+});
+</script>
+
+</body>
+</html>
