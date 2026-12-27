@@ -1,1082 +1,808 @@
+
 /* =========================================
    SCHOOL AREA INSPECTION SYSTEM
-   APP.JS
+   BACKEND - GOOGLE APPS SCRIPT
+   ใช้ฐานข้อมูลเดิม ห้ามสร้างใหม่ทับข้อมูล
 ========================================= */
 
-// URL Google Apps Script Web App
-const API_URL = "https://script.google.com/macros/s/AKfycbxxR5RRPtbnZ-eJF8Prpb1K91vw2vDTiHpjWE_189iwpfvJW9y_Y2h02j6Jn67Z7sJz/exec";
+const CONFIG = {
+  SPREADSHEET_PROPERTY: "SPREADSHEET_ID",
+  PHOTO_FOLDER_PROPERTY: "PHOTO_FOLDER_ID",
+  SESSION_SECONDS: 21600,
+  MAX_PHOTO_BYTES: 5 * 1024 * 1024
+};
 
-// สถานะของระบบ
-let areas = [];
-let history = [];
-let adminToken = sessionStorage.getItem("school_inspection_token") || "";
+/* ---------- เปิดหน้าเว็บไซต์ ---------- */
 
-// ========================================
-// 1. ฟังก์ชันเรียก API
-// ========================================
-
-async function apiGet(action = "") {
-  const url = action
-    ? API_URL + "?action=" + encodeURIComponent(action)
-    : API_URL;
-
-  const response = await fetch(url, {
-    method: "GET",
-    redirect: "follow",
-    cache: "no-store"
-  });
-
-  if (!response.ok) {
-    throw new Error("ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้");
-  }
-
-  return await response.json();
+function doGet() {
+  return HtmlService.createHtmlOutputFromFile("Index")
+    .setTitle("ระบบตรวจเขตพื้นที่โรงเรียน")
+    .addMetaTag("viewport", "width=device-width, initial-scale=1");
 }
 
-async function apiPost(data) {
-  const response = await fetch(API_URL, {
-    method: "POST",
-    redirect: "follow",
-    headers: {
-      "Content-Type": "text/plain;charset=UTF-8"
-    },
-    body: JSON.stringify(data)
-  });
+/* ---------- เชื่อมต่อฐานข้อมูล ---------- */
 
-  if (!response.ok) {
-    throw new Error("ไม่สามารถส่งข้อมูลไปยังเซิร์ฟเวอร์ได้");
-  }
+function getDatabase_() {
+  const id = PropertiesService.getScriptProperties()
+    .getProperty(CONFIG.SPREADSHEET_PROPERTY);
 
-  return await response.json();
+  if (!id) throw new Error("ไม่พบ SPREADSHEET_ID");
+
+  return SpreadsheetApp.openById(id);
 }
 
-// ========================================
-// 2. โหลดและแสดงภาพหลักฐาน
-// ========================================
+function getSheet_(name) {
+  const sheet = getDatabase_().getSheetByName(name);
+  if (!sheet) throw new Error("ไม่พบชีต " + name);
+  return sheet;
+}
 
-const photoCache = new Map();
+/* ---------- ตรวจสอบผู้ดูแล ---------- */
 
-async function getPhotoDataUrl(fileId) {
-  if (!fileId) {
-    throw new Error("ไม่พบรหัสภาพ");
-  }
+function validateAdminSession_(token) {
+  if (!token) return false;
 
-  if (!photoCache.has(fileId)) {
-    const url = API_URL +
-      "?action=photo&fileId=" +
-      encodeURIComponent(fileId);
+  return Boolean(
+    CacheService.getScriptCache()
+      .get("admin_session_" + token)
+  );
+}
 
-    const request = fetch(url, {
-      method: "GET",
-      redirect: "follow"
-    })
-      .then(response => {
-        if (!response.ok) {
-          throw new Error("โหลดภาพไม่สำเร็จ");
-        }
-
-        return response.json();
-      })
-      .then(result => {
-        if (!result.success) {
-          throw new Error(
-            result.message || "ไม่พบภาพหลักฐาน"
-          );
-        }
-
-        return "data:" +
-          result.mimeType +
-          ";base64," +
-          result.data;
-      });
-
-    photoCache.set(fileId, request);
-  }
-
+function apiLogin(username, password) {
   try {
-    return await photoCache.get(fileId);
-  } catch (error) {
-    photoCache.delete(fileId);
-    throw error;
-  }
-}
+    username = String(username || "").trim();
+    password = String(password || "");
 
-function appendInspectionPhoto(container, fileId) {
-  if (!fileId) return;
-
-  const wrap = createElement(
-    "div",
-    "inspection-photo-wrap"
-  );
-
-  const label = createElement(
-    "p",
-    "inspection-photo-label",
-    "ภาพหลักฐาน"
-  );
-
-  const img = createElement(
-    "img",
-    "inspection-photo"
-  );
-
-  img.alt = "ภาพหลักฐานการตรวจ";
-  img.loading = "lazy";
-
-  wrap.append(label, img);
-  container.appendChild(wrap);
-
-  getPhotoDataUrl(fileId)
-    .then(url => {
-      img.src = url;
-    })
-    .catch(error => {
-      img.alt = "ไม่สามารถโหลดภาพหลักฐานได้";
-      img.classList.add("photo-error");
-
-      label.textContent =
-        "ไม่สามารถโหลดภาพหลักฐานได้";
-
-      console.error("Photo loading error:", error);
-    });
-}
-
-// ========================================
-// 3. เครื่องมือช่วยแสดงข้อมูล
-// ========================================
-
-function createElement(tag, className, text) {
-  const element = document.createElement(tag);
-
-  if (className) {
-    element.className = className;
-  }
-
-  if (text !== undefined) {
-    element.textContent = text;
-  }
-
-  return element;
-}
-
-function getStatusClass(status) {
-  const map = {
-    "ผ่าน": "pass",
-    "ไม่ผ่าน": "fail",
-    "ยังไม่ได้ตรวจ": "pending",
-    "รอแก้ไข": "waiting"
-  };
-
-  return map[status] || "pending";
-}
-
-function formatThaiDate(dateString) {
-  if (!dateString) return "-";
-
-  const date = new Date(dateString);
-
-  if (isNaN(date.getTime())) {
-    return String(dateString);
-  }
-
-  return date.toLocaleDateString("th-TH", {
-    year: "numeric",
-    month: "long",
-    day: "numeric"
-  });
-}
-
-function setMessage(elementId, message, type = "") {
-  const element = document.getElementById(elementId);
-
-  if (!element) return;
-
-  element.textContent = message;
-  element.className = "message " + type;
-}
-
-// ========================================
-// 4. โหลดข้อมูลสาธารณะ
-// ========================================
-
-async function loadPublicData() {
-  const areaList = document.getElementById("areaList");
-  const historyList = document.getElementById("historyList");
-
-  areaList.textContent = "กำลังโหลดข้อมูล...";
-  historyList.textContent = "กำลังโหลดประวัติ...";
-
-  try {
-    const result = await apiGet("publicData");
-
-    if (!result.success) {
-      throw new Error(
-        result.message || "โหลดข้อมูลไม่สำเร็จ"
-      );
+    if (!username || !password) {
+      return {
+        success: false,
+        message: "กรุณากรอกชื่อผู้ใช้และรหัสผ่าน"
+      };
     }
 
-    areas = Array.isArray(result.areas)
-      ? result.areas
-      : [];
+    const cache = CacheService.getScriptCache();
+    const attemptKey = "login_attempt_" + username;
+    const attempts = Number(cache.get(attemptKey) || 0);
 
-    history = Array.isArray(result.history)
-      ? result.history
-      : [];
-
-    renderAreas();
-    renderHistory();
-    updateSummary();
-    updateAreaSelect();
-
-  } catch (error) {
-    areaList.textContent =
-      "โหลดข้อมูลไม่สำเร็จ: " + error.message;
-
-    historyList.textContent =
-      "ไม่สามารถโหลดประวัติการตรวจได้";
-
-    console.error("Load data error:", error);
-  }
-}
-
-// ========================================
-// 5. แสดงรายการจุดตรวจและภาพหลักฐาน
-// ========================================
-
-function renderAreas() {
-  const areaList = document.getElementById("areaList");
-
-  areaList.replaceChildren();
-
-  if (areas.length === 0) {
-    areaList.appendChild(
-      createElement(
-        "p",
-        "loading",
-        "ยังไม่มีข้อมูลจุดตรวจ"
-      )
-    );
-
-    return;
-  }
-
-  areas.forEach(area => {
-    const card = createElement("div", "area-card");
-
-    const info = createElement("div", "area-info");
-
-    const name = createElement(
-      "h3",
-      "",
-      area.name
-    );
-
-    const status = createElement(
-      "span",
-      "status " + getStatusClass(area.status),
-      area.status
-    );
-
-    info.append(name, status);
-    card.appendChild(info);
-
-    if (area.lastInspection) {
-      const last = area.lastInspection;
-
-      const detail = createElement(
-        "p",
-        "area-detail",
-        "ตรวจล่าสุด: " +
-        formatThaiDate(last.date) +
-        " เวลา " +
-        (last.time || "-")
-      );
-
-      detail.style.marginTop = "8px";
-      detail.style.color = "#64748b";
-      detail.style.fontSize = "13px";
-
-      card.appendChild(detail);
-
-      // แสดงภาพหลักฐานของผลตรวจล่าสุด
-      if (last.photoFileId) {
-        appendInspectionPhoto(
-          card,
-          last.photoFileId
-        );
-      }
+    if (attempts >= 5) {
+      return {
+        success: false,
+        message: "เข้าสู่ระบบผิดหลายครั้ง กรุณารอสักครู่"
+      };
     }
 
-    areaList.appendChild(card);
-  });
-}
+    const sheet = getSheet_("Admin");
+    const rows = sheet.getLastRow() > 1
+      ? sheet.getRange(2, 1, sheet.getLastRow() - 1, 4).getValues()
+      : [];
 
-// ========================================
-// 6. แสดงประวัติย้อนหลังและภาพหลักฐาน
-// ========================================
-
-function renderHistory() {
-  const historyList = document.getElementById("historyList");
-
-  historyList.replaceChildren();
-
-  if (history.length === 0) {
-    historyList.appendChild(
-      createElement(
-        "p",
-        "loading",
-        "ยังไม่มีประวัติการตรวจ"
-      )
+    const account = rows.find(row =>
+      String(row[0]) === username &&
+      String(row[3]) === "ใช้งาน"
     );
 
-    return;
-  }
+    if (!account) {
+      cache.put(attemptKey, String(attempts + 1), 900);
+      return {
+        success: false,
+        message: "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง"
+      };
+    }
 
-  history.forEach(item => {
-    const card = createElement("div", "history-card");
+    const stored = String(account[1]).split("$");
 
-    const heading = createElement(
-      "h3",
-      "",
-      item.area || "ไม่ระบุจุดตรวจ"
-    );
+    if (stored.length !== 2) {
+      throw new Error("รูปแบบรหัสผ่านในชีต Admin ไม่ถูกต้อง");
+    }
 
-    const status = createElement(
-      "span",
-      "status " + getStatusClass(item.status),
-      item.status
-    );
+    let hash = stored[0] + ":" + password;
 
-    const date = createElement(
-      "p",
-      "",
-      "วันที่: " +
-      formatThaiDate(item.date) +
-      " เวลา: " +
-      (item.time || "-")
-    );
-
-    const inspector = createElement(
-      "p",
-      "",
-      "ผู้ตรวจ: " +
-      (item.inspector || "-")
-    );
-
-    const details = createElement(
-      "p",
-      "",
-      "รายละเอียด: " +
-      (item.details || "ไม่มีรายละเอียดเพิ่มเติม")
-    );
-
-    card.append(
-      heading,
-      status,
-      date,
-      inspector,
-      details
-    );
-
-    // แสดงภาพหลักฐาน
-    if (item.photoFileId) {
-      appendInspectionPhoto(
-        card,
-        item.photoFileId
-      );
-
-    } else if (item.photoAvailable) {
-      card.appendChild(
-        createElement(
-          "p",
-          "",
-          "มีภาพหลักฐานแนบอยู่ในระบบ แต่ยังไม่มีรหัสภาพสำหรับแสดง"
+    for (let i = 0; i < 20000; i++) {
+      hash = Utilities.base64Encode(
+        Utilities.computeDigest(
+          Utilities.DigestAlgorithm.SHA_256,
+          hash,
+          Utilities.Charset.UTF_8
         )
       );
     }
 
-    historyList.appendChild(card);
-  });
+    if (hash !== stored[1]) {
+      cache.put(attemptKey, String(attempts + 1), 900);
+      return {
+        success: false,
+        message: "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง"
+      };
+    }
+
+    cache.remove(attemptKey);
+
+    const token = Utilities.getUuid() + Utilities.getUuid();
+
+    cache.put(
+      "admin_session_" + token,
+      username,
+      CONFIG.SESSION_SECONDS
+    );
+
+    return {
+      success: true,
+      token: token,
+      expiresIn: CONFIG.SESSION_SECONDS,
+      inspector: String(account[2] || "")
+    };
+
+  } catch (error) {
+    console.error(error);
+    return {
+      success: false,
+      message: error.message
+    };
+  }
 }
 
-// ========================================
-// 7. สรุปจำนวนสถานะ
-// ========================================
+function apiLogout(token) {
+  if (token) {
+    CacheService.getScriptCache()
+      .remove("admin_session_" + token);
+  }
 
-function updateSummary() {
-  const total = areas.length;
-
-  const passed = areas.filter(
-    item => item.status === "ผ่าน"
-  ).length;
-
-  const failed = areas.filter(
-    item => item.status === "ไม่ผ่าน"
-  ).length;
-
-  const pending = areas.filter(
-    item =>
-      item.status === "ยังไม่ได้ตรวจ" ||
-      item.status === "รอแก้ไข"
-  ).length;
-
-  document.getElementById("totalCount").textContent = total;
-  document.getElementById("passCount").textContent = passed;
-  document.getElementById("failCount").textContent = failed;
-  document.getElementById("pendingCount").textContent = pending;
+  return { success: true };
 }
 
-// ========================================
-// 8. เติมรายการจุดตรวจในแบบฟอร์ม Admin
-// ========================================
+/* ---------- อ่านข้อมูลสำหรับหน้าเว็บ ---------- */
 
-function updateAreaSelect() {
-  const select = document.getElementById("areaSelect");
-
-  select.replaceChildren();
-
-  const defaultOption = document.createElement("option");
-
-  defaultOption.value = "";
-  defaultOption.textContent = "กรุณาเลือกจุดตรวจ";
-
-  select.appendChild(defaultOption);
-
-  areas.forEach(area => {
-    const option = document.createElement("option");
-
-    option.value = area.name;
-    option.textContent = area.name;
-
-    select.appendChild(option);
-  });
-}
-
-// ========================================
-// 9. เปิดและปิดหน้าต่าง Login
-// ========================================
-
-function openLogin() {
-  document.getElementById("loginModal").hidden = false;
-  document.getElementById("username").focus();
-}
-
-function closeLogin() {
-  document.getElementById("loginModal").hidden = true;
-  document.getElementById("loginForm").reset();
-
-  setMessage("loginMessage", "");
-}
-
-// ========================================
-// 10. แสดงหน้าจัดการ Admin
-// ========================================
-
-function showAdminPanel() {
-  document.getElementById("adminPanel").hidden = false;
-  document.getElementById("loginButton").hidden = true;
-  document.getElementById("loginModal").hidden = true;
-}
-
-function hideAdminPanel() {
-  document.getElementById("adminPanel").hidden = true;
-  document.getElementById("loginButton").hidden = false;
-}
-
-// ========================================
-// 11. เข้าสู่ระบบ Admin
-// ========================================
-
-async function handleLogin(event) {
-  event.preventDefault();
-
-  const username = document.getElementById("username").value.trim();
-  const password = document.getElementById("password").value;
-
-  const button = document.querySelector(
-    "#loginForm button[type='submit']"
-  );
-
-  button.disabled = true;
-  button.textContent = "กำลังตรวจสอบ...";
-
-  setMessage("loginMessage", "");
-
+function apiGetPublicData() {
   try {
-    const result = await apiPost({
-      action: "login",
-      username: username,
-      password: password
+    const areaSheet = getSheet_("Areas");
+    const inspectionSheet = getSheet_("Inspections");
+
+    const areaRows = areaSheet.getLastRow() > 1
+      ? areaSheet.getRange(
+          2, 1, areaSheet.getLastRow() - 1, 3
+        ).getValues()
+      : [];
+
+    const inspectionRows = inspectionSheet.getLastRow() > 1
+      ? inspectionSheet.getRange(
+          2, 1, inspectionSheet.getLastRow() - 1, 8
+        ).getValues()
+      : [];
+
+    const history = inspectionRows.map(row => ({
+      id: String(row[0] || ""),
+      date: normalizeDate_(row[1]),
+      time: normalizeTime_(row[2]),
+      area: String(row[3] || ""),
+      status: String(row[4] || ""),
+      details: String(row[5] || ""),
+      hasPhoto: Boolean(row[6]),
+      inspector: String(row[7] || "")
+    }));
+
+    history.sort((a, b) =>
+      (b.date + " " + b.time).localeCompare(
+        a.date + " " + a.time
+      )
+    );
+
+    const areas = areaRows.map(row => {
+      const name = String(row[1] || "");
+      const latest = history.find(item => item.area === name);
+
+      return {
+        id: String(row[0] || ""),
+        name: name,
+        status: latest ? latest.status : "ยังไม่ได้ตรวจ",
+        lastInspection: latest || null
+      };
     });
 
-    if (!result.success) {
-      throw new Error(
-        result.message || "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง"
-      );
-    }
-
-    adminToken = result.token;
-
-    sessionStorage.setItem(
-      "school_inspection_token",
-      adminToken
-    );
-
-    closeLogin();
-    showAdminPanel();
-
-    alert("เข้าสู่ระบบสำเร็จ");
+    return {
+      success: true,
+      areas: areas,
+      history: history
+    };
 
   } catch (error) {
-    setMessage(
-      "loginMessage",
-      error.message,
-      "error"
-    );
-
-  } finally {
-    button.disabled = false;
-    button.textContent = "เข้าสู่ระบบ";
+    console.error(error);
+    return {
+      success: false,
+      message: error.message
+    };
   }
 }
 
-// ========================================
-// 12. ออกจากระบบ
-// ========================================
+function normalizeDate_(value) {
+  if (value instanceof Date) {
+    return Utilities.formatDate(
+      value,
+      Session.getScriptTimeZone(),
+      "yyyy-MM-dd"
+    );
+  }
 
-async function handleLogout() {
+  return String(value || "");
+}
+
+function normalizeTime_(value) {
+  if (value instanceof Date) {
+    return Utilities.formatDate(
+      value,
+      Session.getScriptTimeZone(),
+      "HH:mm:ss"
+    );
+  }
+
+  return String(value || "");
+}
+
+/* ---------- เพิ่มจุดตรวจ ---------- */
+
+function apiAddArea(data) {
+  const lock = LockService.getScriptLock();
+
   try {
-    if (adminToken) {
-      await apiPost({
-        action: "logout",
-        token: adminToken
-      });
+    if (!data || !validateAdminSession_(data.token)) {
+      throw new Error("กรุณาเข้าสู่ระบบใหม่");
+    }
+
+    const name = String(data.name || "").trim();
+
+    if (!name) throw new Error("กรุณากรอกชื่อจุดตรวจ");
+    if (name.length > 100) throw new Error("ชื่อจุดตรวจยาวเกินไป");
+
+    lock.waitLock(10000);
+
+    try {
+      const sheet = getSheet_("Areas");
+
+      const rows = sheet.getLastRow() > 1
+        ? sheet.getRange(
+            2, 1, sheet.getLastRow() - 1, 3
+          ).getValues()
+        : [];
+
+      if (rows.some(row =>
+        String(row[1] || "").trim().toLowerCase() ===
+        name.toLowerCase()
+      )) {
+        throw new Error("มีจุดตรวจชื่อนี้อยู่แล้ว");
+      }
+
+      const ids = rows.map(row => Number(row[0]))
+        .filter(n => Number.isFinite(n) && n > 0);
+
+      const newId = ids.length
+        ? Math.max(...ids) + 1
+        : 1;
+
+      sheet.appendRow([
+        newId,
+        name,
+        "ยังไม่ได้ตรวจ"
+      ]);
+
+      return {
+        success: true,
+        message: "เพิ่มจุดตรวจสำเร็จ"
+      };
+
+    } finally {
+      lock.releaseLock();
     }
 
   } catch (error) {
-    console.error("Logout error:", error);
+    return {
+      success: false,
+      message: error.message
+    };
   }
-
-  adminToken = "";
-
-  sessionStorage.removeItem(
-    "school_inspection_token"
-  );
-
-  document.getElementById("inspectionForm").reset();
-
-  document.getElementById("photoPreview").hidden = true;
-
-  hideAdminPanel();
-
-  alert("ออกจากระบบแล้ว");
 }
 
-// ========================================
-// 13. แปลงภาพให้มีขนาดเหมาะสม
-// ========================================
+/* ---------- แก้ไขจุดตรวจ ---------- */
 
-function compressImage(file) {
-  return new Promise((resolve, reject) => {
-    if (!file.type.match(/^image\/(jpeg|png|webp)$/)) {
-      reject(
-        new Error("รองรับเฉพาะ JPG, PNG และ WEBP")
-      );
+function apiUpdateArea(data) {
+  const lock = LockService.getScriptLock();
 
-      return;
+  try {
+    if (!data || !validateAdminSession_(data.token)) {
+      throw new Error("กรุณาเข้าสู่ระบบใหม่");
     }
 
-    const reader = new FileReader();
+    const areaId = String(data.id || "").trim();
+    const name = String(data.name || "").trim();
 
-    reader.onload = event => {
-      const image = new Image();
+    if (!areaId) throw new Error("ไม่พบรหัสจุดตรวจ");
+    if (!name) throw new Error("กรุณากรอกชื่อจุดตรวจ");
+    if (name.length > 100) throw new Error("ชื่อจุดตรวจยาวเกินไป");
 
-      image.onload = () => {
-        const maxSize = 1600;
+    lock.waitLock(10000);
 
-        let width = image.width;
-        let height = image.height;
+    try {
+      const sheet = getSheet_("Areas");
+      const lastRow = sheet.getLastRow();
 
-        if (width > maxSize || height > maxSize) {
-          const ratio = Math.min(
-            maxSize / width,
-            maxSize / height
-          );
+      if (lastRow < 2) throw new Error("ไม่พบจุดตรวจ");
 
-          width = Math.round(width * ratio);
-          height = Math.round(height * ratio);
+      const rows = sheet.getRange(2, 1, lastRow - 1, 3).getValues();
+
+      const index = rows.findIndex(row =>
+        String(row[0]) === areaId
+      );
+
+      if (index === -1) throw new Error("ไม่พบจุดตรวจนี้");
+
+      const duplicate = rows.some((row, i) =>
+        i !== index &&
+        String(row[1] || "").trim().toLowerCase() === name.toLowerCase()
+      );
+
+      if (duplicate) throw new Error("มีจุดตรวจชื่อนี้อยู่แล้ว");
+
+      // เปลี่ยนเฉพาะชื่อ คง ID และสถานะเดิม
+      sheet.getRange(index + 2, 2).setValue(name);
+
+      return {
+        success: true,
+        message: "แก้ไขชื่อจุดตรวจสำเร็จ"
+      };
+
+    } finally {
+      lock.releaseLock();
+    }
+
+  } catch (error) {
+    return {
+      success: false,
+      message: error.message
+    };
+  }
+}
+
+
+/* ---------- ลบจุดตรวจ ---------- */
+
+function apiDeleteArea(data) {
+  const lock = LockService.getScriptLock();
+
+  try {
+    if (!data || !validateAdminSession_(data.token)) {
+      throw new Error("กรุณาเข้าสู่ระบบใหม่");
+    }
+
+    const areaId = String(data.id || "").trim();
+
+    if (!areaId) throw new Error("ไม่พบรหัสจุดตรวจ");
+
+    lock.waitLock(10000);
+
+    try {
+      const sheet = getSheet_("Areas");
+      const lastRow = sheet.getLastRow();
+
+      if (lastRow < 2) throw new Error("ไม่พบจุดตรวจ");
+
+      const rows = sheet.getRange(2, 1, lastRow - 1, 3).getValues();
+
+      const index = rows.findIndex(row =>
+        String(row[0]) === areaId
+      );
+
+      if (index === -1) throw new Error("ไม่พบจุดตรวจนี้");
+
+      // ลบเฉพาะแถวใน Areas
+      // ไม่ลบข้อมูลประวัติใน Inspections
+      sheet.deleteRow(index + 2);
+
+      return {
+        success: true,
+        message: "ลบจุดตรวจสำเร็จ"
+      };
+
+    } finally {
+      lock.releaseLock();
+    }
+
+  } catch (error) {
+    return {
+      success: false,
+      message: error.message
+    };
+  }
+}
+
+/* ---------- อัปโหลดภาพหลักฐาน ---------- */
+
+function apiUploadPhoto(data) {
+  try {
+    if (!data || !validateAdminSession_(data.token)) {
+      throw new Error("กรุณาเข้าสู่ระบบใหม่");
+    }
+
+    const match = String(data.image || "").match(
+      /^data:(image\/(?:jpeg|png|webp));base64,(.+)$/
+    );
+
+    if (!match) {
+      throw new Error("ชนิดไฟล์ภาพไม่รองรับ");
+    }
+
+    const bytes = Utilities.base64Decode(match[2]);
+
+    if (bytes.length > CONFIG.MAX_PHOTO_BYTES) {
+      throw new Error("รูปภาพต้องมีขนาดไม่เกิน 5 MB");
+    }
+
+    const folderId = PropertiesService.getScriptProperties()
+      .getProperty(CONFIG.PHOTO_FOLDER_PROPERTY);
+
+    if (!folderId) {
+      throw new Error("ไม่พบ PHOTO_FOLDER_ID");
+    }
+
+    const folder = DriveApp.getFolderById(folderId);
+
+    const name = String(data.fileName || "inspection.jpg")
+      .replace(/[\\/:*?"<>|]/g, "_")
+      .substring(0, 100);
+
+    const blob = Utilities.newBlob(bytes, match[1], name);
+    const file = folder.createFile(blob);
+
+    // ไฟล์ยังคงเป็นไฟล์ส่วนตัวใน Google Drive
+    return {
+      success: true,
+      fileId: file.getId()
+    };
+
+  } catch (error) {
+    return {
+      success: false,
+      message: error.message
+    };
+  }
+}
+
+/* ---------- บันทึกผลตรวจ ---------- */
+
+function apiSaveInspection(data) {
+  const lock = LockService.getScriptLock();
+
+  try {
+    if (!data || !validateAdminSession_(data.token)) {
+      throw new Error("กรุณาเข้าสู่ระบบใหม่");
+    }
+
+    const area = String(data.area || "").trim();
+    const status = String(data.status || "").trim();
+    const details = String(data.details || "").trim();
+    const inspector = String(data.inspector || "").trim();
+    const photoId = String(data.photoFileId || "").trim();
+
+    const allowed = [
+      "ผ่าน",
+      "ไม่ผ่าน",
+      "ยังไม่ได้ตรวจ",
+      "รอแก้ไข"
+    ];
+
+    if (!area || !status || !inspector) {
+      throw new Error("กรุณากรอกข้อมูลให้ครบ");
+    }
+
+    if (!allowed.includes(status)) {
+      throw new Error("สถานะไม่ถูกต้อง");
+    }
+
+    if (status === "ไม่ผ่าน" && !details) {
+      throw new Error("กรุณาระบุรายละเอียดปัญหา");
+    }
+
+    if (status === "ไม่ผ่าน" && !photoId) {
+      throw new Error("กรุณาแนบภาพหลักฐาน");
+    }
+
+    lock.waitLock(10000);
+
+    try {
+      const areaSheet = getSheet_("Areas");
+
+      const areaRows = areaSheet.getLastRow() > 1
+        ? areaSheet.getRange(
+            2, 2, areaSheet.getLastRow() - 1, 1
+          ).getValues().flat().map(String)
+        : [];
+
+      if (!areaRows.includes(area)) {
+        throw new Error("ไม่พบจุดตรวจในฐานข้อมูล");
+      }
+
+      if (photoId) {
+        const folderId = PropertiesService.getScriptProperties()
+          .getProperty(CONFIG.PHOTO_FOLDER_PROPERTY);
+
+        const folder = DriveApp.getFolderById(folderId);
+        const file = DriveApp.getFileById(photoId);
+
+        if (file.isTrashed()) {
+          throw new Error("ไม่พบไฟล์ภาพ");
         }
 
-        const canvas = document.createElement("canvas");
+        const parents = file.getParents();
+        let validParent = false;
 
-        canvas.width = width;
-        canvas.height = height;
+        while (parents.hasNext()) {
+          if (parents.next().getId() === folder.getId()) {
+            validParent = true;
+          }
+        }
 
-        const context = canvas.getContext("2d");
+        if (!validParent) {
+          throw new Error("ไฟล์ภาพไม่อยู่ในโฟลเดอร์หลักฐาน");
+        }
+      }
 
-        context.drawImage(
-          image,
-          0,
-          0,
-          width,
-          height
-        );
+      const now = new Date();
+      const tz = Session.getScriptTimeZone();
 
-        resolve(
-          canvas.toDataURL("image/jpeg", 0.82)
-        );
+      getSheet_("Inspections").appendRow([
+        Utilities.getUuid(),
+        Utilities.formatDate(now, tz, "yyyy-MM-dd"),
+        Utilities.formatDate(now, tz, "HH:mm:ss"),
+        area,
+        status,
+        details,
+        photoId,
+        inspector
+      ]);
+
+      return {
+        success: true,
+        message: "บันทึกผลตรวจสำเร็จ"
       };
 
-      image.onerror = () => {
-        reject(
-          new Error("ไม่สามารถอ่านไฟล์ภาพได้")
-        );
-      };
-
-      image.src = event.target.result;
-    };
-
-    reader.onerror = () => {
-      reject(
-        new Error("เกิดข้อผิดพลาดในการอ่านไฟล์")
-      );
-    };
-
-    reader.readAsDataURL(file);
-  });
-}
-
-// ========================================
-// 14. แสดงภาพตัวอย่างก่อนบันทึก
-// ========================================
-
-function handlePhotoPreview() {
-  const input = document.getElementById("photoInput");
-  const preview = document.getElementById("photoPreview");
-
-  const file = input.files[0];
-
-  if (!file) {
-    preview.hidden = true;
-    preview.removeAttribute("src");
-    return;
-  }
-
-  if (file.size > 10 * 1024 * 1024) {
-    alert("ไฟล์ต้นฉบับต้องมีขนาดไม่เกิน 10 MB");
-
-    input.value = "";
-    preview.hidden = true;
-
-    return;
-  }
-
-  const reader = new FileReader();
-
-  reader.onload = event => {
-    preview.src = event.target.result;
-    preview.hidden = false;
-  };
-
-  reader.readAsDataURL(file);
-}
-
-// ========================================
-// 15. อัปโหลดภาพหลักฐาน
-// ========================================
-
-async function uploadPhoto(file) {
-  const imageData = await compressImage(file);
-
-  const result = await apiPost({
-    action: "uploadPhoto",
-    token: adminToken,
-    fileName: file.name.replace(/\.[^.]+$/, "") + ".jpg",
-    image: imageData
-  });
-
-  if (!result.success) {
-    throw new Error(
-      result.message || "อัปโหลดภาพไม่สำเร็จ"
-    );
-  }
-
-  return result.fileId;
-}
-
-// ========================================
-// 16. บันทึกผลการตรวจ
-// ========================================
-
-async function handleSaveInspection(event) {
-  event.preventDefault();
-
-  if (!adminToken) {
-    alert("กรุณาเข้าสู่ระบบ Admin ใหม่");
-
-    hideAdminPanel();
-    openLogin();
-
-    return;
-  }
-
-  const area = document.getElementById("areaSelect").value;
-  const status = document.getElementById("statusSelect").value;
-  const details = document.getElementById("details").value.trim();
-  const inspector = document.getElementById("inspector").value.trim();
-  const photoFile = document.getElementById("photoInput").files[0];
-
-  if (!area || !inspector) {
-    alert("กรุณากรอกข้อมูลให้ครบถ้วน");
-    return;
-  }
-
-  if (status === "ไม่ผ่าน" && !details) {
-    alert("กรุณาระบุรายละเอียดปัญหา");
-    return;
-  }
-
-  if (status === "ไม่ผ่าน" && !photoFile) {
-    alert("กรุณาแนบรูปภาพหลักฐาน");
-    return;
-  }
-
-  const button = document.getElementById("saveButton");
-
-  button.disabled = true;
-  button.textContent = "กำลังบันทึก...";
-
-  setMessage("saveMessage", "");
-
-  try {
-    let photoFileId = "";
-
-    // อัปโหลดภาพก่อนบันทึกผลตรวจ
-    if (photoFile) {
-      setMessage(
-        "saveMessage",
-        "กำลังอัปโหลดภาพหลักฐาน..."
-      );
-
-      photoFileId = await uploadPhoto(photoFile);
+    } finally {
+      lock.releaseLock();
     }
-
-    setMessage(
-      "saveMessage",
-      "กำลังบันทึกข้อมูล..."
-    );
-
-    const result = await apiPost({
-      action: "saveInspection",
-      token: adminToken,
-      area: area,
-      status: status,
-      details: details,
-      photoFileId: photoFileId,
-      inspector: inspector
-    });
-
-    if (!result.success) {
-      if (
-        result.message &&
-        result.message.includes("เข้าสู่ระบบ")
-      ) {
-        adminToken = "";
-
-        sessionStorage.removeItem(
-          "school_inspection_token"
-        );
-
-        hideAdminPanel();
-        openLogin();
-      }
-
-      throw new Error(
-        result.message || "บันทึกข้อมูลไม่สำเร็จ"
-      );
-    }
-
-    setMessage(
-      "saveMessage",
-      "บันทึกผลการตรวจสำเร็จ",
-      "success"
-    );
-
-    document.getElementById("inspectionForm").reset();
-
-    document.getElementById("photoPreview").hidden = true;
-
-    await loadPublicData();
-
-    alert("บันทึกผลการตรวจเรียบร้อยแล้ว");
 
   } catch (error) {
-    setMessage(
-      "saveMessage",
-      error.message,
-      "error"
-    );
-
-    console.error("Save error:", error);
-
-  } finally {
-    button.disabled = false;
-    button.textContent = "บันทึกผลการตรวจ";
+    return {
+      success: false,
+      message: error.message
+    };
   }
 }
 
-// ========================================
-// 17. แสดงวันที่ปัจจุบัน
-// ========================================
+/* ---------- ดูภาพหลักฐาน (เฉพาะ Admin) ---------- */
 
-function showCurrentDate() {
-  const date = new Date();
-
-  document.getElementById("currentDate").textContent =
-    date.toLocaleDateString("th-TH", {
-      weekday: "long",
-      year: "numeric",
-      month: "long",
-      day: "numeric"
-    });
-}
-
-// ========================================
-// 18. เริ่มต้นระบบ
-// ========================================
-
-document.addEventListener("DOMContentLoaded", () => {
-
-  showCurrentDate();
-
-  loadPublicData();
-
-  // ปุ่มเข้าสู่ระบบ
-  document.getElementById("loginButton")
-    .addEventListener("click", openLogin);
-
-  // ปุ่มปิดหน้าต่าง
-  document.getElementById("closeLogin")
-    .addEventListener("click", closeLogin);
-
-  // คลิกพื้นหลังเพื่อปิดหน้าต่าง
-  document.getElementById("loginModal")
-    .addEventListener("click", event => {
-      if (event.target.id === "loginModal") {
-        closeLogin();
-      }
-    });
-
-  // ฟอร์ม Login
-  document.getElementById("loginForm")
-    .addEventListener("submit", handleLogin);
-
-  // ออกจากระบบ
-  document.getElementById("logoutButton")
-    .addEventListener("click", handleLogout);
-
-  // ฟอร์มบันทึกผลตรวจ
-  document.getElementById("inspectionForm")
-    .addEventListener("submit", handleSaveInspection);
-
-  // เลือกรูปภาพ
-  document.getElementById("photoInput")
-    .addEventListener("change", handlePhotoPreview);
-
-  // รีเฟรชข้อมูล
-  document.getElementById("refreshButton")
-    .addEventListener("click", loadPublicData);
-
-  // คืนสถานะ Admin หากยังมี Session ในแท็บนี้
-  if (adminToken) {
-    showAdminPanel();
-  }
-
-});
-
-/* =========================================
-   FIX SIDEBAR MENU + ADD AREA
-========================================= */
-
-// ควบคุมการสลับหน้า
-function switchView(viewId) {
-  const allowedViews = [
-    "overviewView",
-    "historyView",
-    "inspectionView",
-    "addAreaView"
-  ];
-
-  if (!allowedViews.includes(viewId)) return;
-
-  // ซ่อนทุกหน้า
-  allowedViews.forEach(id => {
-    const page = document.getElementById(id);
-    if (page) page.hidden = true;
-  });
-
-  // แสดงหน้าที่เลือก
-  document.getElementById(viewId).hidden = false;
-
-  // เปลี่ยนสถานะเมนู
-  document.querySelectorAll(".nav-button").forEach(button => {
-    button.classList.toggle(
-      "active",
-      button.dataset.view === viewId
-    );
-  });
-
-  if (viewId === "addAreaView") {
-    renderExistingAreas();
-  }
-}
-
-// ปรับการแสดงผลเมื่อเข้าสู่ระบบ
-function showAdminPanel() {
-  document.getElementById("adminPanel").hidden = false;
-  document.getElementById("loginButton").hidden = true;
-  document.getElementById("logoutButton").hidden = false;
-
-  document.querySelectorAll(".admin-nav").forEach(button => {
-    button.hidden = false;
-  });
-
-  document.getElementById("publicAdminSection").hidden = true;
-  document.getElementById("loginModal").hidden = true;
-}
-
-// ปรับการแสดงผลเมื่อออกจากระบบ
-function hideAdminPanel() {
-  document.getElementById("adminPanel").hidden = true;
-  document.getElementById("loginButton").hidden = false;
-  document.getElementById("logoutButton").hidden = true;
-
-  document.querySelectorAll(".admin-nav").forEach(button => {
-    button.hidden = true;
-  });
-
-  document.getElementById("publicAdminSection").hidden = false;
-
-  switchView("overviewView");
-}
-
-// แสดงรายการจุดตรวจที่มีอยู่
-function renderExistingAreas() {
-  const list = document.getElementById("existingAreaList");
-  if (!list) return;
-
-  list.replaceChildren();
-
-  if (!areas.length) {
-    list.textContent = "ยังไม่มีจุดตรวจ";
-    return;
-  }
-
-  areas.forEach((area, index) => {
-    const item = document.createElement("div");
-    item.className = "existing-area-item";
-    item.textContent = (index + 1) + ". " + area.name;
-    list.appendChild(item);
-  });
-}
-
-// เพิ่มจุดตรวจใหม่
-async function handleAddArea(event) {
-  event.preventDefault();
-
-  if (!adminToken) {
-    alert("กรุณาเข้าสู่ระบบ Admin ก่อน");
-    openLogin();
-    return;
-  }
-
-  const input = document.getElementById("addAreaName");
-  const button = document.getElementById("addAreaButton");
-  const name = input.value.trim();
-
-  if (!name) {
-    setMessage("addAreaMessage", "กรุณากรอกชื่อจุดตรวจ", "error");
-    return;
-  }
-
-  button.disabled = true;
-  button.textContent = "กำลังเพิ่ม...";
-
+function apiGetPhoto(data) {
   try {
-    const result = await apiPost({
-      action: "addArea",
-      token: adminToken,
-      name: name
-    });
-
-    if (!result.success) {
-      throw new Error(result.message || "เพิ่มจุดตรวจไม่สำเร็จ");
+    if (!data || !validateAdminSession_(data.token)) {
+      throw new Error("กรุณาเข้าสู่ระบบผู้ดูแลเพื่อดูภาพ");
     }
 
-    setMessage(
-      "addAreaMessage",
-      "เพิ่มจุดตรวจสำเร็จ",
-      "success"
-    );
+    const fileId = String(data.fileId || "").trim();
 
-    input.value = "";
+    if (!fileId) {
+      throw new Error("ไม่พบรหัสภาพ");
+    }
 
-    await loadPublicData();
-    renderExistingAreas();
+    const folderId = PropertiesService.getScriptProperties()
+      .getProperty(CONFIG.PHOTO_FOLDER_PROPERTY);
 
-    alert("เพิ่มจุดตรวจเรียบร้อยแล้ว");
+    const folder = DriveApp.getFolderById(folderId);
+    const file = DriveApp.getFileById(fileId);
+
+    if (file.isTrashed()) {
+      throw new Error("ไม่พบภาพ");
+    }
+
+    const parents = file.getParents();
+    let validParent = false;
+
+    while (parents.hasNext()) {
+      if (parents.next().getId() === folder.getId()) {
+        validParent = true;
+      }
+    }
+
+    if (!validParent) {
+      throw new Error("ไม่อนุญาตให้ดูภาพนี้");
+    }
+
+    const blob = file.getBlob();
+    const mime = blob.getContentType();
+
+    if (!["image/jpeg", "image/png", "image/webp"].includes(mime)) {
+      throw new Error("ชนิดไฟล์ไม่รองรับ");
+    }
+
+    const bytes = blob.getBytes();
+
+    if (bytes.length > CONFIG.MAX_PHOTO_BYTES) {
+      throw new Error("ภาพมีขนาดใหญ่เกินไป");
+    }
+
+    return {
+      success: true,
+      mimeType: mime,
+      data: Utilities.base64Encode(bytes)
+    };
 
   } catch (error) {
-    setMessage(
-      "addAreaMessage",
-      error.message,
-      "error"
-    );
-
-    console.error("Add area error:", error);
-
-  } finally {
-    button.disabled = false;
-    button.textContent = "เพิ่มจุดตรวจ";
+    return {
+      success: false,
+      message: error.message
+    };
   }
 }
 
-// เชื่อมปุ่มเมนูและแบบฟอร์ม
-document.addEventListener("DOMContentLoaded", () => {
+/* ---------- ดูภาพหลักฐานสำหรับทุกคน ---------- */
 
-  // เมนู Sidebar
-  document.querySelectorAll(".nav-button").forEach(button => {
-    button.addEventListener("click", () => {
-      if (button.classList.contains("admin-nav") && !adminToken) {
-        openLogin();
-        return;
+function apiGetInspectionPhoto(data) {
+  try {
+    const inspectionId = String(
+      data && data.inspectionId || ""
+    ).trim();
+
+    if (!inspectionId) {
+      throw new Error("ไม่พบรหัสรายการตรวจ");
+    }
+
+    const sheet = getSheet_("Inspections");
+    const lastRow = sheet.getLastRow();
+
+    if (lastRow < 2) {
+      throw new Error("ยังไม่มีรายการตรวจ");
+    }
+
+    const rows = sheet.getRange(
+      2, 1, lastRow - 1, 8
+    ).getValues();
+
+    const row = rows.find(item =>
+      String(item[0] || "") === inspectionId
+    );
+
+    if (!row) {
+      throw new Error("ไม่พบรายการตรวจนี้");
+    }
+
+    const fileId = String(row[6] || "").trim();
+
+    if (!fileId) {
+      throw new Error("รายการนี้ไม่มีภาพหลักฐาน");
+    }
+
+    const folderId = PropertiesService.getScriptProperties()
+      .getProperty(CONFIG.PHOTO_FOLDER_PROPERTY);
+
+    if (!folderId) {
+      throw new Error("ไม่พบ PHOTO_FOLDER_ID");
+    }
+
+    const folder = DriveApp.getFolderById(folderId);
+    const file = DriveApp.getFileById(fileId);
+
+    if (file.isTrashed()) {
+      throw new Error("ไม่พบไฟล์ภาพ");
+    }
+
+    const parents = file.getParents();
+    let validParent = false;
+
+    while (parents.hasNext()) {
+      if (parents.next().getId() === folder.getId()) {
+        validParent = true;
       }
+    }
 
-      switchView(button.dataset.view);
-    });
-  });
+    if (!validParent) {
+      throw new Error("ไม่อนุญาตให้ดูภาพนี้");
+    }
 
-  // ปุ่มเข้าสู่ระบบในหน้าแรก
-  const publicLogin = document.getElementById("publicLoginButton");
+    const blob = file.getBlob();
+    const mime = blob.getContentType();
 
-  if (publicLogin) {
-    publicLogin.addEventListener("click", openLogin);
+    if (!["image/jpeg", "image/png", "image/webp"].includes(mime)) {
+      throw new Error("ชนิดไฟล์ไม่รองรับ");
+    }
+
+    const bytes = blob.getBytes();
+
+    if (bytes.length > CONFIG.MAX_PHOTO_BYTES) {
+      throw new Error("ภาพมีขนาดใหญ่เกินไป");
+    }
+
+    return {
+      success: true,
+      mimeType: mime,
+      data: Utilities.base64Encode(bytes)
+    };
+
+  } catch (error) {
+    return {
+      success: false,
+      message: error.message
+    };
   }
+}
 
-  // ฟอร์มเพิ่มจุดตรวจ
-  const addAreaForm = document.getElementById("addAreaForm");
+/* ---------- รับคำขอจากเว็บไซต์ผ่าน server.js ---------- */
 
-  if (addAreaForm) {
-    addAreaForm.addEventListener("submit", handleAddArea);
+
+function doPost(e) {
+  try {
+    const request = JSON.parse(
+      e.postData.contents || "{}"
+    );
+
+    const apiName = request.name;
+    const args = Array.isArray(request.args)
+      ? request.args
+      : [];
+
+    let result;
+
+    switch (apiName) {
+      case "apiGetPublicData":
+        result = apiGetPublicData();
+        break;
+
+      case "apiLogin":
+        result = apiLogin(args[0], args[1]);
+        break;
+
+      case "apiLogout":
+        result = apiLogout(args[0]);
+        break;
+
+      case "apiUploadPhoto":
+        result = apiUploadPhoto(args[0]);
+        break;
+
+      case "apiSaveInspection":
+        result = apiSaveInspection(args[0]);
+        break;
+
+      case "apiAddArea":
+        result = apiAddArea(args[0]);
+        break;
+
+      case "apiUpdateArea":
+        result = apiUpdateArea(args[0]);
+        break;
+
+      case "apiDeleteArea":
+        result = apiDeleteArea(args[0]);
+        break;
+
+      case "apiGetPhoto":
+        result = apiGetPhoto(args[0]);
+        break;
+
+      case "apiGetInspectionPhoto":
+        result = apiGetInspectionPhoto(args[0]);
+        break;
+
+      default:
+        result = {
+          success: false,
+          message: "ไม่รู้จักคำสั่ง API นี้"
+        };
+    }
+
+    return ContentService
+      .createTextOutput(JSON.stringify(result))
+      .setMimeType(ContentService.MimeType.JSON);
+
+  } catch (error) {
+    return ContentService
+      .createTextOutput(JSON.stringify({
+        success: false,
+        message: error.message || "เกิดข้อผิดพลาดในระบบ"
+      }))
+      .setMimeType(ContentService.MimeType.JSON);
   }
-
-  // แสดงหน้าเริ่มต้น
-  switchView("overviewView");
-
-  // คืนสถานะ Admin หากมี Session
-  if (adminToken) {
-    showAdminPanel();
-  } else {
-    hideAdminPanel();
-  }
-});
+}
