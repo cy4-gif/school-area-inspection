@@ -230,7 +230,7 @@ hr { border:0; border-top:1px solid var(--border); margin:24px 0; }
   <nav class="side-nav">
     <button class="nav-button active" data-view="overviewView">ภาพรวม</button>
     <button class="nav-button" data-view="historyView">ประวัติย้อนหลัง</button>
-    <button class="nav-button" data-view="monthlyView">สรุปรายเดือน</button>
+    <button id="monthlyNavButton" class="nav-button" data-view="monthlyView" hidden>สรุปรายเดือน</button>
     <button class="nav-button" data-view="inspectionView">บันทึกผลตรวจ</button>
     <button class="nav-button" data-view="addAreaView">จัดการจุดตรวจ</button>
   </nav>
@@ -951,6 +951,12 @@ async function deleteArea(area) {
 }
 
 function showView(id) {
+  // หน้าสรุปรายเดือนเปิดได้เฉพาะผู้ดูแลที่เข้าสู่ระบบแล้ว
+  if (id === "monthlyView" && !adminToken) {
+    openLogin();
+    return;
+  }
+
   document.querySelectorAll(".view-section").forEach(el => {
     el.classList.toggle("active", el.id === id);
   });
@@ -978,6 +984,7 @@ function showAdmin() {
   $("addAreaPanel").hidden = false;
   $("loginButton").hidden = true;
   $("logoutButton").hidden = false;
+  $("monthlyNavButton").hidden = false;
   closeLogin();
 }
 
@@ -986,6 +993,10 @@ function hideAdmin() {
   $("addAreaPanel").hidden = true;
   $("loginButton").hidden = false;
   $("logoutButton").hidden = true;
+  $("monthlyNavButton").hidden = true;
+  if ($("monthlyView").classList.contains("active")) {
+    showView("overviewView");
+  }
 }
 
 async function login(event) {
@@ -1245,7 +1256,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const view = button.dataset.view;
 
       if (
-        (view === "inspectionView" || view === "addAreaView") &&
+        (view === "inspectionView" || view === "addAreaView" || view === "monthlyView") &&
         !adminToken
       ) {
         openLogin();
