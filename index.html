@@ -99,6 +99,17 @@ button { cursor:pointer; }
 .fail-card strong { color:var(--red); }
 .pending-card strong { color:var(--orange); }
 .area-list,.history-list { display:grid; gap:12px; }
+
+.monthly-controls { display:flex; align-items:end; gap:12px; flex-wrap:wrap; margin-bottom:18px; }
+.monthly-controls label { display:grid; gap:7px; font-size:13px; font-weight:bold; }
+.monthly-controls input { border:1px solid #d8e0e9; border-radius:8px; padding:10px; background:white; }
+.report-table-wrap { overflow-x:auto; margin-top:12px; }
+.report-table { width:100%; border-collapse:collapse; min-width:620px; font-size:13px; }
+.report-table th,.report-table td { padding:11px 12px; border-bottom:1px solid var(--border); text-align:left; white-space:nowrap; }
+.report-table th { background:#f3f6fa; color:var(--blue); }
+.monthly-section { margin-top:20px; }
+.monthly-empty { color:var(--muted); padding:14px 0; }
+
 .area-item h4,.history-item h4 { margin:0 0 10px; }
 .area-item p,.history-item p { color:var(--muted); font-size:13px; margin:8px 0; }
 .status-badge {
@@ -219,6 +230,7 @@ hr { border:0; border-top:1px solid var(--border); margin:24px 0; }
   <nav class="side-nav">
     <button class="nav-button active" data-view="overviewView">ภาพรวม</button>
     <button class="nav-button" data-view="historyView">ประวัติย้อนหลัง</button>
+    <button class="nav-button" data-view="monthlyView">สรุปรายเดือน</button>
     <button class="nav-button" data-view="inspectionView">บันทึกผลตรวจ</button>
     <button class="nav-button" data-view="addAreaView">จัดการจุดตรวจ</button>
   </nav>
@@ -262,6 +274,35 @@ hr { border:0; border-top:1px solid var(--border); margin:24px 0; }
   <section id="historyView" class="view-section">
     <div class="section-heading"><div><h2>ประวัติการตรวจย้อนหลัง</h2><p>รายการบันทึกผลตรวจทั้งหมด</p></div></div>
     <div id="historyList" class="history-list">กำลังโหลดข้อมูล...</div>
+  </section>
+
+
+  <section id="monthlyView" class="view-section">
+    <div class="section-heading">
+      <div><h2>สรุปรายเดือน</h2><p>สรุปผลการตรวจจากประวัติที่บันทึกไว้ในแต่ละเดือน</p></div>
+    </div>
+    <div class="content-card">
+      <div class="monthly-controls">
+        <label for="reportMonth">เลือกเดือน
+          <input id="reportMonth" type="month">
+        </label>
+        <button id="monthlyRefreshButton" type="button" class="secondary-button">แสดงรายงาน</button>
+      </div>
+      <div class="summary-grid">
+        <article class="summary-card"><span>รายการตรวจทั้งหมด</span><strong id="monthTotalCount">0</strong></article>
+        <article class="summary-card pass-card"><span>ผ่าน</span><strong id="monthPassCount">0</strong></article>
+        <article class="summary-card fail-card"><span>ไม่ผ่าน</span><strong id="monthFailCount">0</strong></article>
+        <article class="summary-card pending-card"><span>ยังไม่ได้ตรวจ / รอแก้ไข</span><strong id="monthPendingCount">0</strong></article>
+      </div>
+      <div class="monthly-section">
+        <div class="section-heading"><div><h3>สรุปรายจุดตรวจ</h3><p>จำนวนครั้งของแต่ละผลตรวจในเดือนที่เลือก</p></div></div>
+        <div id="monthlyAreaTable" class="report-table-wrap"></div>
+      </div>
+      <div class="monthly-section">
+        <div class="section-heading"><div><h3>สรุปรายวัน</h3><p>จำนวนรายการตรวจแยกตามวันที่</p></div></div>
+        <div id="monthlyDailyTable" class="report-table-wrap"></div>
+      </div>
+    </div>
   </section>
 
   <section id="inspectionView" class="view-section">
@@ -439,6 +480,7 @@ async function loadData() {
     renderAreas();
     renderHistory();
     renderSummary();
+    renderMonthlyReport();
     renderAreaOptions();
     renderExistingAreas();
 
@@ -571,6 +613,115 @@ function renderAreas() {
   });
 }
 
+
+
+function currentMonthKey() {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Bangkok",
+    year: "numeric",
+    month: "2-digit"
+  }).formatToParts(new Date());
+  const values = {};
+  parts.forEach(part => {
+    if (part.type !== "literal") values[part.type] = part.value;
+  });
+  return values.year + "-" + values.month;
+}
+
+function getSelectedMonthHistory() {
+  const month = $("reportMonth").value || currentMonthKey();
+  return historyData.filter(item =>
+    String(item.date || "").slice(0, 7) === month
+  );
+}
+
+function addReportCell(row, value, isHeader = false) {
+  const cell = document.createElement(isHeader ? "th" : "td");
+  cell.textContent = value;
+  row.appendChild(cell);
+}
+
+function renderMonthlyReport() {
+  const records = getSelectedMonthHistory();
+  const counts = { "ผ่าน": 0, "ไม่ผ่าน": 0, "ยังไม่ได้ตรวจ": 0, "รอแก้ไข": 0 };
+  records.forEach(item => {
+    if (Object.prototype.hasOwnProperty.call(counts, item.status)) {
+      counts[item.status]++;
+    }
+  });
+
+  $("monthTotalCount").textContent = records.length;
+  $("monthPassCount").textContent = counts["ผ่าน"];
+  $("monthFailCount").textContent = counts["ไม่ผ่าน"];
+  $("monthPendingCount").textContent = counts["ยังไม่ได้ตรวจ"] + counts["รอแก้ไข"];
+
+  const byArea = new Map();
+  const byDate = new Map();
+
+  records.forEach(item => {
+    const areaName = String(item.area || "ไม่ระบุจุดตรวจ");
+    const dateKey = String(item.date || "").slice(0, 10);
+    if (!byArea.has(areaName)) {
+      byArea.set(areaName, { "ผ่าน": 0, "ไม่ผ่าน": 0, "ยังไม่ได้ตรวจ": 0, "รอแก้ไข": 0, total: 0 });
+    }
+    if (!byDate.has(dateKey)) {
+      byDate.set(dateKey, { "ผ่าน": 0, "ไม่ผ่าน": 0, "ยังไม่ได้ตรวจ": 0, "รอแก้ไข": 0, total: 0 });
+    }
+
+    [byArea.get(areaName), byDate.get(dateKey)].forEach(group => {
+      if (Object.prototype.hasOwnProperty.call(group, item.status)) group[item.status]++;
+      group.total++;
+    });
+  });
+
+  const areaBox = $("monthlyAreaTable");
+  areaBox.replaceChildren();
+  if (!records.length) {
+    areaBox.textContent = "เดือนนี้ยังไม่มีประวัติการตรวจ";
+    areaBox.className = "monthly-empty";
+  } else {
+    areaBox.className = "report-table-wrap";
+    const table = document.createElement("table");
+    table.className = "report-table";
+    const head = document.createElement("tr");
+    ["จุดตรวจ", "ผ่าน", "ไม่ผ่าน", "ยังไม่ได้ตรวจ", "รอแก้ไข", "รวม"].forEach(v => addReportCell(head, v, true));
+    const thead = document.createElement("thead");
+    thead.appendChild(head);
+    table.appendChild(thead);
+    const tbody = document.createElement("tbody");
+    byArea.forEach((value, name) => {
+      const row = document.createElement("tr");
+      [name, value["ผ่าน"], value["ไม่ผ่าน"], value["ยังไม่ได้ตรวจ"], value["รอแก้ไข"], value.total].forEach(v => addReportCell(row, String(v)));
+      tbody.appendChild(row);
+    });
+    table.appendChild(tbody);
+    areaBox.appendChild(table);
+  }
+
+  const dailyBox = $("monthlyDailyTable");
+  dailyBox.replaceChildren();
+  if (!records.length) {
+    dailyBox.textContent = "เดือนนี้ยังไม่มีประวัติการตรวจ";
+    dailyBox.className = "monthly-empty";
+  } else {
+    dailyBox.className = "report-table-wrap";
+    const table = document.createElement("table");
+    table.className = "report-table";
+    const head = document.createElement("tr");
+    ["วันที่", "ผ่าน", "ไม่ผ่าน", "ยังไม่ได้ตรวจ", "รอแก้ไข", "รวม"].forEach(v => addReportCell(head, v, true));
+    const thead = document.createElement("thead");
+    thead.appendChild(head);
+    table.appendChild(thead);
+    const tbody = document.createElement("tbody");
+    Array.from(byDate.entries()).sort((a, b) => a[0].localeCompare(b[0])).forEach(([date, value]) => {
+      const row = document.createElement("tr");
+      [dateText(date), value["ผ่าน"], value["ไม่ผ่าน"], value["ยังไม่ได้ตรวจ"], value["รอแก้ไข"], value.total].forEach(v => addReportCell(row, String(v)));
+      tbody.appendChild(row);
+    });
+    table.appendChild(tbody);
+    dailyBox.appendChild(table);
+  }
+}
 
 function renderHistory() {
   const box = $("historyList");
@@ -1082,6 +1233,8 @@ document.addEventListener("DOMContentLoaded", () => {
   $("inspectionForm").addEventListener("submit", saveInspection);
   $("addAreaForm").addEventListener("submit", addArea);
   $("refreshButton").addEventListener("click", loadData);
+  $("monthlyRefreshButton").addEventListener("click", renderMonthlyReport);
+  $("reportMonth").value = currentMonthKey();
 
   $("loginModal").addEventListener("click", event => {
     if (event.target === $("loginModal")) closeLogin();
