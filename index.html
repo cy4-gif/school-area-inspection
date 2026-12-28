@@ -572,39 +572,6 @@ function renderAreas() {
 }
 
 
-function renderAreas() {
-  const box = $("areaList");
-  box.replaceChildren();
-
-  if (!areas.length) {
-    box.textContent = "ยังไม่มีจุดตรวจ";
-    return;
-  }
-
-  areas.forEach(area => {
-    const card = document.createElement("article");
-    card.className = "area-item";
-
-    const title = document.createElement("h4");
-    title.textContent = area.name;
-
-    const badge = document.createElement("span");
-    badge.className = "status-badge " + statusClass(area.status);
-    badge.textContent = area.status;
-
-    card.append(title, badge);
-
-    if (area.lastInspection) {
-      const p = document.createElement("p");
-      p.textContent = "ตรวจล่าสุด " + dateText(area.lastInspection.date) +
-        " เวลา " + (area.lastInspection.time || "-");
-      card.appendChild(p);
-    }
-
-    box.appendChild(card);
-  });
-}
-
 function renderHistory() {
   const box = $("historyList");
   box.replaceChildren();
