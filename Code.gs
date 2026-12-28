@@ -1,3 +1,4 @@
+
 /* =========================================
    SCHOOL AREA INSPECTION SYSTEM
    BACKEND - GOOGLE APPS SCRIPT
@@ -8,10 +9,7 @@ const CONFIG = {
   SPREADSHEET_PROPERTY: "SPREADSHEET_ID",
   PHOTO_FOLDER_PROPERTY: "PHOTO_FOLDER_ID",
   SESSION_SECONDS: 21600,
-  MAX_PHOTO_BYTES: 5 * 1024 * 1024,
-
-  // Cache บัญชีผู้ดูแล 60 วินาที
-  ADMIN_CACHE_SECONDS: 60
+  MAX_PHOTO_BYTES: 5 * 1024 * 1024
 };
 
 /* ---------- เปิดหน้าเว็บไซต์และ API GET ---------- */
@@ -72,106 +70,7 @@ function validateAdminSession_(token) {
   );
 }
 
-/* ---------- สร้าง Cache Key สำหรับบัญชี ---------- */
-
-function getAdminCacheKey_(username) {
-  const digest = Utilities.computeDigest(
-    Utilities.DigestAlgorithm.SHA_256,
-    String(username),
-    Utilities.Charset.UTF_8
-  );
-
-  const key = digest.map(function(byte) {
-    const value = (byte + 256) % 256;
-    return value.toString(16).padStart(2, "0");
-  }).join("");
-
-  return "admin_account_" + key;
-}
-
-/* ---------- อ่านบัญชีผู้ดูแลจาก Cache ---------- */
-
-function getAdminAccount_(username) {
-  const cache = CacheService.getScriptCache();
-  const cacheKey = getAdminCacheKey_(username);
-
-  // ลองอ่านจาก Cache ก่อน
-  const cached = cache.get(cacheKey);
-
-  if (cached) {
-    try {
-      const account = JSON.parse(cached);
-
-      if (
-        account &&
-        account.username === username &&
-        account.status === "ใช้งาน"
-      ) {
-        return account;
-      }
-    } catch (error) {
-      cache.remove(cacheKey);
-    }
-  }
-
-  // หากไม่มี Cache จึงอ่านจาก Google Sheets
-  const sheet = getSheet_("Admin");
-  const lastRow = sheet.getLastRow();
-
-  const rows = lastRow > 1
-    ? sheet.getRange(2, 1, lastRow - 1, 4).getValues()
-    : [];
-
-  const row = rows.find(item =>
-    String(item[0]) === username &&
-    String(item[3]) === "ใช้งาน"
-  );
-
-  if (!row) {
-    return null;
-  }
-
-  const account = {
-    username: String(row[0]),
-    passwordData: String(row[1]),
-    inspector: String(row[2] || ""),
-    status: String(row[3])
-  };
-
-  cache.put(
-    cacheKey,
-    JSON.stringify(account),
-    CONFIG.ADMIN_CACHE_SECONDS
-  );
-
-  return account;
-}
-
-/* ---------- ล้าง Cache บัญชีผู้ดูแล ---------- */
-
-function clearAdminAccountCache(username) {
-  username = String(username || "").trim();
-
-  if (!username) {
-    throw new Error("กรุณาระบุชื่อผู้ใช้");
-  }
-
-  CacheService.getScriptCache()
-    .remove(getAdminCacheKey_(username));
-
-  return {
-    success: true,
-    message: "ล้าง Cache บัญชีผู้ดูแลแล้ว"
-  };
-}
-
-/* ---------- เข้าสู่ระบบ ---------- */
-
 function apiLogin(username, password) {
-  const startTime = Date.now();
-  let readTime = 0;
-  let hashTime = 0;
-
   try {
     username = String(username || "").trim();
     password = String(password || "");
@@ -194,10 +93,15 @@ function apiLogin(username, password) {
       };
     }
 
-    // อ่านข้อมูลบัญชี โดยใช้ Cache ก่อน
-    const readStart = Date.now();
-    const account = getAdminAccount_(username);
-    readTime = Date.now() - readStart;
+    const sheet = getSheet_("Admin");
+    const rows = sheet.getLastRow() > 1
+      ? sheet.getRange(2, 1, sheet.getLastRow() - 1, 4).getValues()
+      : [];
+
+    const account = rows.find(row =>
+      String(row[0]) === username &&
+      String(row[3]) === "ใช้งาน"
+    );
 
     if (!account) {
       cache.put(attemptKey, String(attempts + 1), 900);
@@ -208,14 +112,11 @@ function apiLogin(username, password) {
       };
     }
 
-    const stored = account.passwordData.split("$");
+    const stored = String(account[1]).split("$");
 
     if (stored.length !== 2) {
       throw new Error("รูปแบบรหัสผ่านในชีต Admin ไม่ถูกต้อง");
     }
-
-    // คงวิธีตรวจสอบรหัสผ่านเดิม 20,000 รอบ
-    const hashStart = Date.now();
 
     let hash = stored[0] + ":" + password;
 
@@ -228,8 +129,6 @@ function apiLogin(username, password) {
         )
       );
     }
-
-    hashTime = Date.now() - hashStart;
 
     if (hash !== stored[1]) {
       cache.put(attemptKey, String(attempts + 1), 900);
@@ -250,29 +149,15 @@ function apiLogin(username, password) {
       CONFIG.SESSION_SECONDS
     );
 
-    const totalTime = Date.now() - startTime;
-
-    console.log(
-      "LOGIN PERFORMANCE | " +
-      "Read account: " + readTime + " ms | " +
-      "Password hash: " + hashTime + " ms | " +
-      "Total: " + totalTime + " ms"
-    );
-
     return {
       success: true,
       token: token,
       expiresIn: CONFIG.SESSION_SECONDS,
-      inspector: account.inspector
+      inspector: String(account[2] || "")
     };
 
   } catch (error) {
     console.error(error);
-
-    console.log(
-      "LOGIN ERROR | Total: " +
-      (Date.now() - startTime) + " ms"
-    );
 
     return {
       success: false,
@@ -445,6 +330,7 @@ function apiGetPublicPhoto(data) {
       throw new Error("ไม่พบรหัสภาพ");
     }
 
+    // ตรวจว่าไฟล์นี้ถูกอ้างอิงในประวัติการตรวจจริง
     const sheet = getSheet_("Inspections");
     const lastRow = sheet.getLastRow();
 
