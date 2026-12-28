@@ -746,3 +746,362 @@ footer p + p {
   min-height: 40px;
   object-fit: contain;
 }
+
+/* ========================================
+   MODERN SCHOOL DASHBOARD - THEME UPGRADE
+   วางต่อท้าย style.css เดิม
+======================================== */
+
+:root {
+  --primary: #173b68;
+  --primary-light: #3478bb;
+  --background: #f3f6fb;
+  --white: #ffffff;
+  --text: #243247;
+  --muted: #718096;
+  --green: #168653;
+  --red: #d34d4d;
+  --orange: #c18118;
+  --blue: #3978bd;
+  --border: #e5ebf3;
+}
+
+/* พื้นหลังและตัวอักษร */
+body {
+  font-family: "Noto Sans Thai", Tahoma, sans-serif;
+  background:
+    radial-gradient(circle at 90% 0%, #dceaff 0, transparent 30%),
+    var(--background);
+  color: var(--text);
+  line-height: 1.7;
+}
+
+/* ส่วนหัว */
+.header {
+  background: linear-gradient(120deg, #102d50, #1d568f, #3478bb);
+  padding: 25px 22px;
+  box-shadow: 0 5px 20px #173b6820;
+}
+
+.school-logo {
+  width: 58px;
+  height: 58px;
+  display: grid;
+  place-items: center;
+  background: #ffffff20;
+  border: 1px solid #ffffff35;
+  border-radius: 17px;
+  font-size: 34px;
+}
+
+.header h1 {
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: .2px;
+}
+
+/* พื้นที่หลัก */
+.app-layout {
+  max-width: 1550px;
+  gap: 24px;
+  padding: 28px 22px;
+}
+
+/* เมนูด้านข้าง */
+.sidebar {
+  width: 250px;
+  min-width: 250px;
+  padding: 23px 16px;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  box-shadow: 0 8px 28px #18395e0d;
+  top: 20px;
+}
+
+.sidebar-title {
+  font-size: 17px;
+  padding-bottom: 24px;
+}
+
+.nav-button {
+  padding: 13px 15px;
+  border-radius: 12px;
+  font-weight: 500;
+  transition: all .2s ease;
+}
+
+.nav-button:hover {
+  background: #edf4fc;
+  transform: translateX(3px);
+}
+
+.nav-button.active {
+  background: linear-gradient(110deg, #e5f0fc, #f1f7ff);
+  color: var(--primary);
+  box-shadow: inset 3px 0 #3478bb;
+}
+
+/* ปุ่ม */
+button {
+  border-radius: 11px;
+  font-weight: 600;
+  transition: all .2s ease;
+}
+
+button:hover {
+  opacity: 1;
+  filter: brightness(.97);
+  box-shadow: 0 5px 14px #173b6818;
+  transform: translateY(-2px);
+}
+
+.primary-button {
+  background: linear-gradient(135deg, #2563a6, #173b68);
+  box-shadow: 0 5px 13px #2563a630;
+}
+
+.refresh-button {
+  background: #eaf2fc;
+  color: #245487;
+  border: 1px solid #d9e7f7;
+}
+
+.logout-button,
+.sidebar-logout {
+  border: 1px solid #fecaca;
+}
+
+/* กล่องต้อนรับ */
+.welcome {
+  padding: 27px;
+  border: 1px solid var(--border);
+  border-radius: 19px;
+  box-shadow: 0 8px 25px #18395e08;
+  background: linear-gradient(120deg, #fff, #f7faff);
+}
+
+.welcome h2 {
+  font-size: 23px;
+  font-weight: 700;
+}
+
+.date-display {
+  background: #edf4fc;
+  border-radius: 12px;
+  padding: 10px 15px;
+}
+
+/* กล่องสรุปผล */
+.summary {
+  gap: 17px;
+}
+
+.summary-card {
+  position: relative;
+  overflow: hidden;
+  padding: 24px 17px;
+  border: 1px solid var(--border);
+  border-top: 4px solid var(--primary-light);
+  border-radius: 17px;
+  box-shadow: 0 7px 22px #18395e09;
+  transition: transform .2s, box-shadow .2s;
+}
+
+.summary-card::after {
+  content: "";
+  position: absolute;
+  width: 90px;
+  height: 90px;
+  right: -30px;
+  top: -35px;
+  border-radius: 50%;
+  background: #3478bb0d;
+}
+
+.summary-card:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 12px 28px #18395e16;
+}
+
+.summary-card h3 {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.summary-card p {
+  font-size: 38px;
+  font-weight: 800;
+}
+
+.summary-card.pass {
+  border-top-color: var(--green);
+}
+
+.summary-card.fail {
+  border-top-color: var(--red);
+}
+
+.summary-card.pending {
+  border-top-color: var(--orange);
+}
+
+/* กล่องเนื้อหา */
+.area-section,
+.history-section,
+.admin-section,
+.admin-panel {
+  padding: 27px;
+  border: 1px solid var(--border);
+  border-radius: 19px;
+  box-shadow: 0 8px 25px #18395e09;
+  background: #fff;
+}
+
+.section-heading {
+  margin-bottom: 22px;
+}
+
+.section-heading h2 {
+  font-size: 21px;
+  font-weight: 700;
+}
+
+/* การ์ดจุดตรวจ */
+.area-card {
+  padding: 20px;
+  border: 1px solid #e4ebf4;
+  border-radius: 14px;
+  background: #f9fbfe;
+  transition: all .2s ease;
+}
+
+.area-card:hover {
+  border-color: #b9d1ed;
+  background: #fff;
+  box-shadow: 0 7px 20px #173b6810;
+  transform: translateY(-2px);
+}
+
+/* ป้ายสถานะ */
+.status {
+  padding: 7px 14px;
+  border-radius: 30px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+/* ประวัติย้อนหลัง */
+.history-card {
+  padding: 19px;
+  border: 1px solid #e5ebf3;
+  border-left: 4px solid var(--primary-light);
+  border-radius: 13px;
+  background: #fbfdff;
+  transition: all .2s ease;
+}
+
+.history-card:hover {
+  background: #fff;
+  box-shadow: 0 7px 20px #173b6810;
+}
+
+.history-card h3 {
+  font-size: 16px;
+}
+
+/* แบบฟอร์ม */
+input,
+select,
+textarea {
+  border: 1px solid #d7e1ed;
+  border-radius: 11px;
+  padding: 13px 14px;
+  transition: all .2s ease;
+}
+
+input:focus,
+select:focus,
+textarea:focus {
+  outline: none;
+  border-color: #4c8dca;
+  box-shadow: 0 0 0 3px #3478bb20;
+}
+
+/* หน้าต่างล็อกอิน */
+.modal {
+  backdrop-filter: blur(5px);
+  background: #102d5075;
+}
+
+.modal-content {
+  border: 1px solid #e8eef6;
+  border-radius: 20px;
+  padding: 32px;
+  box-shadow: 0 25px 70px #102d5040;
+}
+
+/* เส้นแบ่ง */
+.sidebar-divider {
+  background: #e8edf4;
+}
+
+/* ส่วนท้าย */
+footer {
+  margin-top: 25px;
+  background: linear-gradient(120deg, #102d50, #1d568f);
+  padding: 28px 15px;
+}
+
+/* รองรับโทรศัพท์ */
+@media (max-width: 650px) {
+  .header {
+    padding: 20px 14px;
+  }
+
+  .header h1 {
+    font-size: 20px;
+  }
+
+  .app-layout {
+    padding: 12px;
+  }
+
+  .sidebar {
+    border-radius: 16px;
+    padding: 14px;
+  }
+
+  .nav-button {
+    border-radius: 10px;
+  }
+
+  .welcome {
+    padding: 19px;
+    border-radius: 16px;
+  }
+
+  .welcome h2 {
+    font-size: 19px;
+  }
+
+  .summary-card {
+    border-radius: 14px;
+    padding: 18px 10px;
+  }
+
+  .summary-card p {
+    font-size: 30px;
+  }
+
+  .area-section,
+  .history-section,
+  .admin-section,
+  .admin-panel {
+    padding: 18px;
+    border-radius: 16px;
+  }
+
+  .modal-content {
+    padding: 25px 20px;
+  }
+}
