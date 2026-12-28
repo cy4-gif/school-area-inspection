@@ -451,14 +451,126 @@ async function loadData() {
   }
 }
 
-function renderSummary() {
-  $("totalCount").textContent = areas.length;
-  $("passCount").textContent = areas.filter(a => a.status === "ผ่าน").length;
-  $("failCount").textContent = areas.filter(a => a.status === "ไม่ผ่าน").length;
-  $("pendingCount").textContent = areas.filter(a =>
-    a.status === "ยังไม่ได้ตรวจ" || a.status === "รอแก้ไข"
-  ).length;
+
+// วันที่ปัจจุบันตามเวลาไทย
+function todayDateKey() {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Bangkok",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).formatToParts(new Date());
+
+  const values = {};
+  parts.forEach(part => {
+    if (part.type !== "literal") {
+      values[part.type] = part.value;
+    }
+  });
+
+  return values.year + "-" + values.month + "-" + values.day;
 }
+
+// เลือกเฉพาะประวัติของวันนี้
+function getTodayInspections() {
+  const today = todayDateKey();
+
+  return historyData.filter(item =>
+    String(item.date || "").slice(0, 10) === today
+  );
+}
+
+// หาผลตรวจล่าสุดของแต่ละจุดในวันนี้
+function getTodayLatestByArea() {
+  const latest = new Map();
+
+  getTodayInspections().forEach(item => {
+    const key = String(item.area || "").trim();
+    if (!key) return;
+
+    const previous = latest.get(key);
+
+    if (
+      !previous ||
+      String(item.time || "") >= String(previous.time || "")
+    ) {
+      latest.set(key, item);
+    }
+  });
+
+  return latest;
+}
+
+// สรุปตัวเลขเฉพาะวันนี้
+function renderSummary() {
+  const latestByArea = getTodayLatestByArea();
+
+  $("totalCount").textContent = areas.length;
+
+  $("passCount").textContent = areas.filter(area =>
+    latestByArea.get(String(area.name || "").trim())?.status === "ผ่าน"
+  ).length;
+
+  $("failCount").textContent = areas.filter(area =>
+    latestByArea.get(String(area.name || "").trim())?.status === "ไม่ผ่าน"
+  ).length;
+
+  $("pendingCount").textContent = areas.filter(area => {
+    const latest = latestByArea.get(String(area.name || "").trim());
+
+    return !latest ||
+      latest.status === "ยังไม่ได้ตรวจ" ||
+      latest.status === "รอแก้ไข";
+  }).length;
+}
+
+// แสดงสถานะรายจุดเฉพาะวันนี้
+function renderAreas() {
+  const box = $("areaList");
+  box.replaceChildren();
+
+  if (!areas.length) {
+    box.textContent = "ยังไม่มีจุดตรวจ";
+    return;
+  }
+
+  const latestByArea = getTodayLatestByArea();
+
+  areas.forEach(area => {
+    const card = document.createElement("article");
+    card.className = "area-item";
+
+    const title = document.createElement("h4");
+    title.textContent = area.name;
+
+    const todayInspection =
+      latestByArea.get(String(area.name || "").trim());
+
+    const todayStatus = todayInspection
+      ? todayInspection.status
+      : "ยังไม่ได้ตรวจ";
+
+    const badge = document.createElement("span");
+    badge.className = "status-badge " + statusClass(todayStatus);
+    badge.textContent = todayStatus;
+
+    card.append(title, badge);
+
+    const p = document.createElement("p");
+
+    if (todayInspection) {
+      p.textContent =
+        "ตรวจวันนี้ " + dateText(todayInspection.date) +
+        " เวลา " + (todayInspection.time || "-");
+    } else {
+      p.textContent = "วันนี้ยังไม่มีการบันทึกผลตรวจ";
+    }
+
+    card.appendChild(p);
+    box.appendChild(card);
+  });
+}
+
 
 function renderAreas() {
   const box = $("areaList");
