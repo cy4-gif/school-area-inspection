@@ -231,8 +231,8 @@ hr { border:0; border-top:1px solid var(--border); margin:24px 0; }
     <button class="nav-button active" data-view="overviewView">ภาพรวม</button>
     <button class="nav-button" data-view="historyView">ประวัติย้อนหลัง</button>
     <button id="monthlyNavButton" class="nav-button" data-view="monthlyView" hidden>สรุปรายเดือน</button>
-    <button class="nav-button" data-view="inspectionView">บันทึกผลตรวจ</button>
-    <button class="nav-button" data-view="addAreaView">จัดการจุดตรวจ</button>
+    <button id="inspectionNavButton" class="nav-button" data-view="inspectionView" hidden>บันทึกผลตรวจ</button>
+    <button id="addAreaNavButton" class="nav-button" data-view="addAreaView" hidden>จัดการจุดตรวจ</button>
   </nav>
 
   <div class="sidebar-bottom">
@@ -952,7 +952,10 @@ async function deleteArea(area) {
 
 function showView(id) {
   // หน้าสรุปรายเดือนเปิดได้เฉพาะผู้ดูแลที่เข้าสู่ระบบแล้ว
-  if (id === "monthlyView" && !adminToken) {
+  if (
+    ["monthlyView", "inspectionView", "addAreaView"].includes(id) &&
+    !adminToken
+  ) {
     openLogin();
     return;
   }
@@ -985,6 +988,8 @@ function showAdmin() {
   $("loginButton").hidden = true;
   $("logoutButton").hidden = false;
   $("monthlyNavButton").hidden = false;
+  $("inspectionNavButton").hidden = false;
+  $("addAreaNavButton").hidden = false;
   closeLogin();
 }
 
@@ -994,7 +999,14 @@ function hideAdmin() {
   $("loginButton").hidden = false;
   $("logoutButton").hidden = true;
   $("monthlyNavButton").hidden = true;
-  if ($("monthlyView").classList.contains("active")) {
+  $("inspectionNavButton").hidden = true;
+  $("addAreaNavButton").hidden = true;
+
+  if (
+    $("monthlyView").classList.contains("active") ||
+    $("inspectionView").classList.contains("active") ||
+    $("addAreaView").classList.contains("active")
+  ) {
     showView("overviewView");
   }
 }
