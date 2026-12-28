@@ -230,7 +230,7 @@ hr { border:0; border-top:1px solid var(--border); margin:24px 0; }
   <nav class="side-nav">
     <button class="nav-button active" data-view="overviewView">ภาพรวม</button>
     <button class="nav-button" data-view="historyView">ประวัติย้อนหลัง</button>
-    <button id="monthlyNavButton" class="nav-button" data-view="monthlyView" hidden>สรุปรายเดือน</button>
+    <button id="monthlyNavButton" class="nav-button" data-view="monthlyView">สรุปรายเดือน</button>
     <button id="inspectionNavButton" class="nav-button" data-view="inspectionView" hidden>บันทึกผลตรวจ</button>
     <button id="addAreaNavButton" class="nav-button" data-view="addAreaView" hidden>จัดการจุดตรวจ</button>
   </nav>
@@ -951,9 +951,9 @@ async function deleteArea(area) {
 }
 
 function showView(id) {
-  // หน้าสรุปรายเดือนเปิดได้เฉพาะผู้ดูแลที่เข้าสู่ระบบแล้ว
+  // เฉพาะหน้าบันทึกผลตรวจและจัดการจุดตรวจที่ต้องเข้าสู่ระบบผู้ดูแล
   if (
-    ["monthlyView", "inspectionView", "addAreaView"].includes(id) &&
+    ["inspectionView", "addAreaView"].includes(id) &&
     !adminToken
   ) {
     openLogin();
@@ -987,7 +987,6 @@ function showAdmin() {
   $("addAreaPanel").hidden = false;
   $("loginButton").hidden = true;
   $("logoutButton").hidden = false;
-  $("monthlyNavButton").hidden = false;
   $("inspectionNavButton").hidden = false;
   $("addAreaNavButton").hidden = false;
   closeLogin();
@@ -998,12 +997,10 @@ function hideAdmin() {
   $("addAreaPanel").hidden = true;
   $("loginButton").hidden = false;
   $("logoutButton").hidden = true;
-  $("monthlyNavButton").hidden = true;
   $("inspectionNavButton").hidden = true;
   $("addAreaNavButton").hidden = true;
 
   if (
-    $("monthlyView").classList.contains("active") ||
     $("inspectionView").classList.contains("active") ||
     $("addAreaView").classList.contains("active")
   ) {
@@ -1268,7 +1265,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const view = button.dataset.view;
 
       if (
-        (view === "inspectionView" || view === "addAreaView" || view === "monthlyView") &&
+        (view === "inspectionView" || view === "addAreaView") &&
         !adminToken
       ) {
         openLogin();
